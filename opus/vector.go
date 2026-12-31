@@ -1,0 +1,67 @@
+package opus
+
+// These are the plain versions of the functions that have a faster one with vectors.
+// Both give the same results, bit by bit.
+
+func dotGo(a, b []float32) float32 {
+	b = b[:len(a)]
+	var t [8]float32
+	for len(a) >= 8 && len(b) >= 8 {
+		for i := range t {
+			t[i] += float32(a[i] * b[i])
+		}
+		a, b = a[8:], b[8:]
+	}
+	return dotRest(&t, a, b)
+}
+
+func dotRest(t *[8]float32, a, b []float32) float32 {
+	sum := ((t[0] + t[4]) + (t[2] + t[6])) + ((t[1] + t[5]) + (t[3] + t[7]))
+	b = b[:len(a)]
+	for i, v := range a {
+		sum += float32(v * b[i])
+	}
+	return sum
+}
+
+func scaleToGo(dst, src []float32, v float32) {
+	src = src[:len(dst)]
+	for i := range dst {
+		dst[i] = src[i] * v
+	}
+}
+
+func scale(x []float32, v float32) { scaleTo(x, x, v) }
+
+func reverseGo(dst, src []float32) {
+	src = src[:len(dst)]
+	for i := range dst {
+		dst[i] = src[len(src)-1-i]
+	}
+}
+
+func unmixGo(x, y []float32, mid, l, r float32) {
+	y = y[:len(x)]
+	for i := range x {
+		m, s := float32(mid*x[i]), y[i]
+		x[i], y[i] = l*(m-s), r*(m+s)
+	}
+}
+
+// turn rotates pairs of values that are stride apart, forth and back.
+func turn(x []float32, stride int, c, s float32) {
+	n := len(x)
+	if stride >= n {
+		return
+	}
+	for i := 0; i < n-stride; i++ {
+		a, b := x[i], x[i+stride]
+		x[i+stride] = float32(c*b) + float32(s*a)
+		x[i] = float32(c*a) - float32(s*b)
+	}
+	for i := n - 2*stride - 1; i >= 0; i-- {
+		a, b := x[i], x[i+stride]
+		x[i+stride] = float32(c*b) + float32(s*a)
+		x[i] = float32(c*a) - float32(s*b)
+	}
+}
