@@ -1,6 +1,9 @@
 package mp3
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"math"
+)
 
 type bitWriter struct {
 	buf []byte
@@ -94,6 +97,13 @@ func writePairs(w *bitWriter, t *encodeTables, table int, q []int32, x []float32
 	for i := 0; i+1 < len(q); i += 2 {
 		a, b := min(q[i], 15), min(q[i+1], 15)
 		c := codes[(a*16+b)&255]
+		if extra == 0 || max(a, b) < 15 {
+			// The signs of those that are not zero come behind the code.
+			n0, n1 := uint(uint32(-a)>>31), uint(uint32(-b)>>31)
+			s0, s1 := math.Float32bits(x[i])>>31, math.Float32bits(x[i+1])>>31
+			w.put((c.code<<n0|s0&uint32(n0))<<n1|s1&uint32(n1), uint(c.size)+n0+n1)
+			continue
+		}
 		w.put(c.code, uint(c.size))
 		for k, v := range [2]int32{a, b} {
 			if v == 0 {

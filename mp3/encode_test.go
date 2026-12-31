@@ -161,7 +161,7 @@ func TestSame(t *testing.T) {
 	}
 	// Other processors fuse operations on floating point numbers. A change of the
 	// encoder that changes its output needs another value here.
-	const want = "fe73ce4f58c8676e"
+	const want = "fb849f2dd457d71d"
 	if got := fmt.Sprintf("%x", hash.Sum(nil)[:8]); got != want && (runtime.GOARCH == "amd64" || runtime.GOARCH == "386") {
 		t.Errorf("the output has changed: its hash is %s", got)
 	}

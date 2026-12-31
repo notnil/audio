@@ -60,35 +60,55 @@ func (l *lineup) thresholds(p *psychoacoustics) {
 		thr[b] = max(thr[b], thr[b+w]*p.down[b/w])
 	}
 	for b := range thr {
-		v := float64(max(thr[b], p.quiet[b/w]))
-		thr[b] = p.share[b/w] * float32(math.Exp2(1.05*math.Log2(v)))
+		v := max(thr[b], p.quiet[b/w])
+		thr[b] = float32(p.share[b/w] * exp2(float32(1.05*log2(v))))
 	}
 }
 
 // attackDetector finds sudden sounds, which need short blocks.
 type attackDetector struct {
-	x1, y1  float32 // state of the high-pass filter
 	average float32
 }
 
 const attackParts = 6
 
-// find looks at the next 576 samples.
+// highPass is a filter that leaves high frequencies: a difference from the sample before, with
+// what is left of earlier ones fading.
+var highPass = func() (t [9]float32) {
+	for i, v := 0, 0.7548; i < 8; i, v = i+1, v*0.5095 {
+		t[i] += float32(v)
+		t[i+1] -= float32(v)
+	}
+	return t
+}()
+
+// find looks at 576 samples, which come after the first 8 of x.
 func (a *attackDetector) find(x []float32) (attack bool) {
-	x1, y1 := a.x1, a.y1
 	const n = lines / attackParts
 	for i := range attackParts {
-		var e float32
-		for _, v := range x[i*n:][:n] {
-			y := float32(0.7548*(v-x1)) + float32(0.5095*y1)
-			x1, y1 = v, y
-			e += float32(y * y)
-		}
+		e := loudness(x[i*n:][:n+8])
 		if e > 10*a.average && e > n*1e-7 {
 			attack = true
 		}
 		a.average = max(float32(0.76*a.average)+float32(0.24*e), 0)
 	}
-	a.x1, a.y1 = x1, y1
 	return attack
+}
+
+// loudnessGo returns the energy of the high frequencies in x. Its first 8 samples only count for
+// those after them, and the number of the others is a multiple of 8.
+func loudnessGo(x []float32) float32 {
+	var sums [8]float32
+	for i := 8; i < len(x); i++ {
+		var y float32
+		for k, w := range &highPass {
+			y += float32(x[i-k] * w)
+		}
+		sums[i&7] += float32(y * y)
+	}
+	return addUp(&sums)
+}
+
+func addUp(s *[8]float32) float32 {
+	return ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
 }

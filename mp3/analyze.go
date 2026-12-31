@@ -88,9 +88,7 @@ func turn(rows [][32]float32) {
 }
 
 var (
-	// longCosines have, for each kind of block, what the 36 samples of a subband count for
-	// each of its 18 frequencies.
-	longCosines  [4][18][36]float32
+	longWindows  [4][36]float32 // for each kind of block, the first and the last 9 turned around
 	shortCosines [6][12]float32
 )
 
@@ -118,11 +116,14 @@ func init() {
 		}
 		return long
 	}
-	for kind := range longCosines {
-		for k := range 18 {
-			for i := range 36 {
-				longCosines[kind][k][i] = float32(scale * window(kind, i) * math.Cos(math.Pi/72*float64((2*i+19)*(2*k+1))))
+	for kind := range longWindows {
+		for i := range 36 {
+			// The transform below changes all signs, and so does this.
+			w := float32(-scale * window(kind, i))
+			if i >= 9 {
+				w = -w
 			}
+			longWindows[kind][i] = w
 		}
 	}
 	for k := range shortCosines {
@@ -150,7 +151,7 @@ func frequencies(x *[lines]float32, rows *[36][32]float32, block int) {
 		return
 	}
 	for at := 0; at < 32; at += 8 {
-		longSpectrum(x[18*at:][:18*8], rows, at, &longCosines[block])
+		longSpectrum(x[18*at:][:18*8], rows, at, &longWindows[block])
 	}
 	for k := 1; k < 32; k++ {
 		a, b := (*[8]float32)(x[18*k-8:]), (*[8]float32)(x[18*k:])
@@ -162,15 +163,34 @@ func frequencies(x *[lines]float32, rows *[36][32]float32, block int) {
 	}
 }
 
-// longSpectrumGo transforms 8 subbands.
-func longSpectrumGo(x []float32, rows *[36][32]float32, at int, table *[18][36]float32) {
+// longSpectrumGo transforms 8 subbands. The 36 samples are folded to 18, and what is left is a
+// transform that is its own inverse, so it is done as in longGo.
+func longSpectrumGo(x []float32, rows *[36][32]float32, at int, window *[36]float32) {
 	for lane := range 8 {
-		for k := range 18 {
-			var sum float32
-			for i, c := range &table[k] {
-				sum += float32(rows[i][at+lane] * c)
+		var z [18]float32
+		for i := range 9 {
+			z[i] = float32(rows[26-i][at+lane]*window[26-i]) + float32(rows[27+i][at+lane]*window[27+i])
+			z[9+i] = float32(rows[i][at+lane]*window[i]) + float32(rows[17-i][at+lane]*window[17-i])
+		}
+		var c, s [9]float32
+		c[0], s[0] = -z[0], z[17]
+		for i := range 4 {
+			a, b, d, e := z[4*i+1], z[4*i+2], z[4*i+3], z[4*i+4]
+			s[8-2*i] = a - b
+			c[1+2*i] = a + b
+			s[7-2*i] = e - d
+			c[2+2*i] = -(d + e)
+		}
+		thirds(&c)
+		thirds(&s)
+		for i := range 9 {
+			c, s := c[i], s[i]
+			if i&1 != 0 {
+				s = -s
 			}
-			x[18*lane+k] = sum
+			t := &turns36[i]
+			x[18*lane+9+i] = float32(c*t[1]) + float32(s*t[0])
+			x[18*lane+8-i] = float32(c*t[0]) - float32(s*t[1])
 		}
 	}
 }
