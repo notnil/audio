@@ -1,0 +1,110 @@
+# audio
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/notnil/audio.svg)](https://pkg.go.dev/github.com/notnil/audio)
+[![test](https://github.com/notnil/audio/actions/workflows/test.yml/badge.svg)](https://github.com/notnil/audio/actions/workflows/test.yml)
+
+Audio encoders and decoders for Go, in pure Go: no cgo and no dependencies outside the
+standard library.
+
+| Package | What it does | Not supported |
+|---|---|---|
+| `audio` | samples, channel layouts, conversion between integers and floats, dither, mixing to other layouts | |
+| `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5 | FLAC in Ogg; cue sheets are skipped |
+| `wav` | reads and writes WAV, RF64 and BW64: 8 to 32 bits, 32 and 64-bit floats, A-law and mu-law, tags | ADPCM and other compressed samples |
+| `pcm` | samples as bytes, for sound devices and other packages | |
+| `resample` | changes the sample rate | |
+
+AAC, Opus, MP3 and Vorbis are planned.
+
+## Install
+
+```
+go get github.com/notnil/audio
+```
+
+This needs Go 1.27 or later. Build with `GOEXPERIMENT=simd` for full speed on
+x86-64 processors with AVX2. Everything else runs the plain Go code, as does the
+build tag `nosimd`. The output is the same either way.
+
+## Decode
+
+Import the packages of the formats you want, and `audio.Open` finds the right one:
+
+```go
+import (
+	"github.com/notnil/audio"
+	_ "github.com/notnil/audio/flac"
+	"github.com/notnil/audio/pcm"
+	_ "github.com/notnil/audio/wav"
+)
+
+r, err := audio.Open(file)
+if err != nil {
+	return err
+}
+var play []byte
+for {
+	b, err := r.Next() // the buffer is valid until the next call
+	if err == io.EOF {
+		break
+	}
+	if err != nil {
+		return err
+	}
+	play = pcm.Append(play[:0], b, pcm.S16LE)
+	device.Write(play)
+}
+```
+
+A buffer has a slice for each channel: `b.Int` with `int32` samples, or `b.Float`
+with `float32` samples if `b.Bits` is 0. `flac.Decode`, `wav.Decode` and
+`audio.ReadAll` return a whole file in one buffer.
+
+## Encode
+
+```go
+w, err := flac.NewWriter(file, r.Format(), &flac.Options{Effort: 5})
+if err != nil {
+	return err
+}
+if err := audio.Copy(w, r); err != nil {
+	return err
+}
+return w.Close()
+```
+
+To write another sample rate, put `resample.NewReader(r, 48000, nil)` between them.
+The [examples](example_test.go) have all of it.
+
+## Speed
+
+On CD audio, one CPU:
+
+| | this module | tphakala/go-flac | mewkiz/flac | `flac` in C |
+|---|---:|---:|---:|---:|
+| FLAC decoding, MB/s | 257 to 267 | 130 to 142 | 30 to 37 | |
+| with the MD5 sum checked | 179 to 183 | 87 to 111 | | 119 to 141 |
+
+Over all test files, the FLAC encoder at its default effort runs at 148 MB/s and makes
+files of 42.0% of the original size. `flac -5` runs at 82 MB/s for 42.8%, and `flac -8` at
+46 MB/s for 42.5%. The best of tphakala/go-flac is 98 MB/s for 42.0%.
+
+Both also use several CPUs, which makes them about twice as fast on four. Others win in
+some places, such as FLAC with six channels and resampling at the highest quality:
+[BENCHMARKS.md](BENCHMARKS.md) has all of it.
+
+## Tests
+
+- All 86 official [FLAC test files](https://github.com/ietf-wg-cellar/flac-test-files)
+  are read as they should be: samples match the MD5 sums that are
+  in them, and only two of the deliberately faulty files give errors.
+- The reference decoder accepts what the FLAC encoder writes at all efforts.
+- Decoding A-law and mu-law gives the same samples as FFmpeg.
+- Output does not depend on vector instructions or the number of goroutines.
+- The decoders and the FLAC encoder are fuzzed.
+
+To run the official files, set `FLAC_TEST_FILES` to a clone of their repository.
+
+## License
+
+Apache 2.0; see [LICENSE](LICENSE).
