@@ -129,6 +129,13 @@ func fileSize(name string) func() int {
 }
 
 func benchFLACEncode(name, path string, raw []byte, src *audio.Buffer, command func(string, string, func() int, ...string)) {
+	for effort := 1; effort <= 9; effort++ {
+		measure("flac encode", "audio "+strconv.Itoa(effort), name, len(raw), func() (int, error) {
+			var out bytes.Buffer
+			err := flac.Encode(&out, src, &flac.Options{Effort: effort})
+			return out.Len(), err
+		})
+	}
 	for level := 0; level <= 8; level++ {
 		measure("flac encode", "tphakala -"+strconv.Itoa(level), name, len(raw), func() (int, error) {
 			var out bytes.Buffer

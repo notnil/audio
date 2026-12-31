@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"strconv"
 	"testing"
 )
 
@@ -40,5 +41,30 @@ func BenchmarkDecode(b *testing.B) {
 			n += s.Len() * s.Channels * ((s.Bits + 7) / 8)
 		}
 		b.SetBytes(int64(n))
+	}
+}
+
+func BenchmarkEncode(b *testing.B) {
+	src, err := Decode(bytes.NewReader(benchFile(b)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for effort := 1; effort <= 9; effort++ {
+		b.Run(strconv.Itoa(effort), func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(src.Len() * src.Channels * ((src.Bits + 7) / 8)))
+			for b.Loop() {
+				w, err := NewWriter(io.Discard, src.Format, &Options{Effort: effort})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if err := w.Write(src); err != nil {
+					b.Fatal(err)
+				}
+				if err := w.Close(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
