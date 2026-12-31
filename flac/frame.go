@@ -158,7 +158,7 @@ type predictor struct {
 	order int
 	shift uint
 	coefs [32]int32 // the first one is for the latest sample
-	extra uint // how far to shift the samples in the end
+	extra uint      // how far to shift the samples in the end
 
 	//lint:ignore U1000 only the vector code needs it
 	lags [32][8]int32
