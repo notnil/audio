@@ -1,3 +1,5 @@
+// Package flac encodes and decodes FLAC, which keeps every sample as it is. Files can be plain
+// ones or have Ogg around FLAC.
 package flac
 
 import (
@@ -16,17 +18,23 @@ import (
 )
 
 func init() {
-	audio.Register("flac", func(head []byte) bool { return bytes.HasPrefix(head, []byte("fLaC")) },
+	audio.Register("flac", func(head []byte) bool {
+		return bytes.HasPrefix(head, []byte("fLaC")) ||
+			len(head) > 28 && string(head[:4]) == "OggS" && oggStart(head[28:]) != nil
+	},
 		func(r io.Reader) (audio.Reader, error) { return NewReader(r) })
 }
 
-// Reader decodes a file. It implements audio.Reader. It works on several frames
+// Reader decodes a file, also one with Ogg around FLAC. It implements audio.Reader. It works on several frames
 // at once, but only during calls of its methods.
 type Reader struct {
 	src    io.Reader
 	seeker io.Seeker // or nil
 	info   StreamInfo
+	head   StreamInfo // of the first stream in an Ogg file
 	meta   audio.Metadata
+	ogg    *oggSource // or nil, else it is also src
+	length int64      // of an Ogg file that can seek
 	points []seekPoint
 	end    int64 // size of the source, if it can seek
 
@@ -38,11 +46,13 @@ type Reader struct {
 	srcErr error // of the last read
 	short  bool  // the last read gave less than asked for
 
-	start int64 // position of the first frame, if the source can seek
-	pos   int64 // the sample that comes next
-	lost  bool  // pos may be wrong, as after damage
-	unit  int   // samples in each frame, if they are numbered, or countsSamples
-	spent int   // bytes that were searched more than once
+	start  int64 // position of the first frame, if the source can seek
+	pos    int64 // the sample that comes next
+	first  int64 // what the headers call the first sample
+	origin int64 // where the current stream starts
+	lost   bool  // pos may be wrong, as after damage
+	unit   int   // samples in each frame, if they are numbered, or countsSamples
+	spent  int   // bytes that were searched more than once
 
 	workers int
 	jobs    []job
@@ -77,7 +87,7 @@ const (
 // Data without a header, as from a broadcast, works if it holds complete frames
 // that describe themselves.
 func NewReader(r io.Reader) (*Reader, error) {
-	d := &Reader{src: r, workers: runtime.GOMAXPROCS(0)}
+	d := &Reader{src: r, length: -1, workers: runtime.GOMAXPROCS(0)}
 	if s, ok := r.(io.Seeker); ok {
 		if pos, err := s.Seek(0, io.SeekCurrent); err == nil {
 			end, err := s.Seek(0, io.SeekEnd)
@@ -103,6 +113,16 @@ func NewReader(r io.Reader) (*Reader, error) {
 		if b, err = d.peek(4); err != nil {
 			return nil, err
 		}
+	}
+	if bytes.HasPrefix(b, []byte("OggS")) {
+		if err := d.oggReader(); err != nil {
+			if err == io.EOF {
+				err = frameError("no stream with FLAC in the Ogg file")
+			}
+			return nil, err
+		}
+		d.head = d.info
+		return d, nil
 	}
 	bare := !bytes.HasPrefix(b, []byte("fLaC"))
 	if !bare {
@@ -130,6 +150,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 	}
 	d.info.Layout = parseLayout(&d.meta, d.info.Channels)
 	d.start = d.base + int64(d.lo)
+	d.head = d.info
 	return d, nil
 }
 
@@ -139,22 +160,26 @@ func NewReader(r io.Reader) (*Reader, error) {
 // damage just as well, but not errors of the program that made the file. It takes
 // extra time. Call it before the first call of Next. SeekTo turns it off.
 func (d *Reader) VerifyMD5() {
-	if d.info.MD5 != [16]byte{} && !d.lost && d.pos == 0 && d.ready == 0 {
+	if d.info.MD5 != [16]byte{} && !d.lost && d.first == 0 && d.pos == 0 && d.ready == 0 {
 		d.hash = md5.New()
 	}
 }
 
 // Info returns what the start of the file says.
-func (d *Reader) Info() StreamInfo { return d.info }
+func (d *Reader) Info() StreamInfo { return d.head }
 
-// Format returns the format of the samples.
-func (d *Reader) Format() audio.Format { return d.info.Format }
+// Format returns the format of the samples. Ogg files can have several streams behind each other,
+// and buffers from later ones can have another format.
+func (d *Reader) Format() audio.Format { return d.head.Format }
 
 // Metadata returns the tags and pictures of the file.
 func (d *Reader) Metadata() *audio.Metadata { return &d.meta }
 
 // Len returns the number of samples per channel, or -1 if the file does not say.
 func (d *Reader) Len() int64 {
+	if d.ogg != nil {
+		return d.length // others may follow the first stream
+	}
 	if d.info.Samples == 0 {
 		return -1
 	}
@@ -359,6 +384,20 @@ func (d *Reader) sampleOf(h *frameHeader) int64 {
 func (d *Reader) Next() (*audio.Buffer, error) {
 	for d.next == d.ready {
 		if d.err != nil {
+			if d.err == io.EOF && d.ogg != nil {
+				if err := d.chain(); err == nil {
+					continue
+				} else if err != io.EOF {
+					if _, ok := err.(*audio.FormatError); !ok {
+						d.err = err
+						return nil, err
+					}
+					d.forget(0)
+					d.err = io.EOF // so that the next call looks for the stream behind it
+					return nil, err
+				}
+				d.err = io.EOF
+			}
 			err := d.err
 			if _, ok := err.(*audio.FormatError); ok {
 				d.err = nil
@@ -398,10 +437,10 @@ func (d *Reader) batch() {
 		j.data = d.buf[d.lo : d.lo+size : d.lo+size+8]
 		j.out.Reset(h.format(&d.info), h.block)
 		if pos := d.sampleOf(&h); pos >= 0 && d.lost {
-			d.pos = pos
+			d.pos = max(0, pos-d.first)
 		}
 		d.lost = false
-		j.out.Pos = d.pos
+		j.out.Pos = d.origin + d.pos
 		d.pos += int64(h.block)
 		d.lo += size
 		total += h.block
@@ -488,10 +527,10 @@ func (d *Reader) finish(err error) {
 	d.err = err
 	if err == nil {
 		d.err = io.EOF
-		if d.info.Samples > 0 && d.pos < d.info.Samples {
+		if d.info.Samples > 0 && d.first+d.pos < d.info.Samples {
 			d.err = frameError("the file ends after %d of %d samples", d.pos, d.info.Samples)
 		}
-	} else if _, ok := err.(*audio.FormatError); ok && d.info.Samples > 0 && d.pos >= d.info.Samples {
+	} else if _, ok := err.(*audio.FormatError); ok && d.info.Samples > 0 && d.first+d.pos >= d.info.Samples {
 		// All is there, so what follows is something else, such as a tag.
 		d.err = io.EOF
 	}
@@ -507,6 +546,12 @@ func (d *Reader) SeekTo(sample int64) error {
 	}
 	d.hash = nil
 	d.next, d.ready = 0, 0
+	if d.ogg != nil {
+		if err := d.seekOgg(sample); err != nil || d.err != nil {
+			return err
+		}
+		return d.advance(sample)
+	}
 
 	if d.unit == 0 {
 		// The numbers of the first two frames tell what they count.
@@ -567,6 +612,11 @@ func (d *Reader) SeekTo(sample int64) error {
 		return err
 	}
 	d.pos, d.lost = loSample, lo != d.start
+	return d.advance(sample)
+}
+
+// advance decodes until a sample is the next one.
+func (d *Reader) advance(sample int64) error {
 	for {
 		b, err := d.Next()
 		if err == io.EOF {
@@ -612,11 +662,16 @@ func (d *Reader) goodFrame(before int64) (frameHeader, bool) {
 
 // jump continues at a position of the source.
 func (d *Reader) jump(at int64) error {
+	d.forget(at)
+	_, err := d.seeker.Seek(at, io.SeekStart)
+	return err
+}
+
+// forget drops what was read.
+func (d *Reader) forget(at int64) {
 	d.err, d.srcErr = nil, nil
 	d.next, d.ready = 0, 0
 	d.lo, d.hi, d.base = 0, 0, at
-	_, err := d.seeker.Seek(at, io.SeekStart)
-	return err
 }
 
 // Decode reads a complete file.

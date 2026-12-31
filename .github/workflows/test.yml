@@ -102,7 +102,7 @@ jobs:
           cache-dependency-path: '**/go.mod'
       - name: Fuzz for a while
         run: |
-          for p in "wav FuzzDecode" "flac FuzzDecode" "flac FuzzEncode" "aac FuzzDecode" "aac FuzzPacket" "aac FuzzHigh" "aac FuzzEncode" "mp3 FuzzDecode" "mp3 FuzzFrame" "mp3 FuzzEncode" "opus FuzzDecode" "opus FuzzPacket" "opus FuzzEncode" "vorbis FuzzDecode" "vorbis FuzzPacket" "vorbis FuzzEncode"; do
+          for p in "wav FuzzDecode" "flac FuzzDecode" "flac FuzzEncode" "flac FuzzOgg" "aac FuzzDecode" "aac FuzzPacket" "aac FuzzHigh" "aac FuzzEncode" "mp3 FuzzDecode" "mp3 FuzzFrame" "mp3 FuzzEncode" "opus FuzzDecode" "opus FuzzPacket" "opus FuzzEncode" "vorbis FuzzDecode" "vorbis FuzzPacket" "vorbis FuzzEncode"; do
             set -- $p
             go test ./$1 -run '^$' -fuzz "^$2\$" -fuzztime 40s -fuzzminimizetime 5x || failed=1
           done

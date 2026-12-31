@@ -60,6 +60,19 @@ func (r *Reader) Reset(offset int64) {
 // Offset returns where the next page should start.
 func (r *Reader) Offset() int64 { return r.pos }
 
+// Ready reports if the next page can be read without more from the source.
+func (r *Reader) Ready() bool {
+	b := r.buf[r.off:]
+	if len(b) < headSize || len(b) < headSize+int(b[26]) {
+		return false
+	}
+	size := headSize + int(b[26])
+	for _, s := range b[headSize:size] {
+		size += int(s)
+	}
+	return len(b) >= size
+}
+
 func (r *Reader) fill(n int) bool {
 	for len(r.buf)-r.off < n {
 		if r.err != nil {
