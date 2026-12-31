@@ -74,8 +74,6 @@ start, and to read and write files.
 
 ## Where others win
 
-- **FLAC with six channels**: tphakala/go-flac is faster on one CPU when the MD5 sum is
-  checked, and its level 8 makes smaller files than effort 5 to 7. It also does for mono.
 - **FLAC efforts 6 to 9**: they save little for the time that they take. They are for
   archives.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
@@ -84,19 +82,16 @@ start, and to read and write files.
   try more ways to encode each packet. Effort 1 is faster and makes smaller files than FFmpeg.
 - **Memory for Apple Lossless**: mycophonic/saprobe-alac makes about 60 to 80 allocations when it
   decodes a file, this module 100 to 250.
-- **HE-AAC decoding on one CPU**: gen2brain/aac, which has assembly, is up to 14% faster. It also
-  decodes HE-AAC v2 a little faster on four CPUs, as this module uses only one for that, and
-  the mono file of AAC-LC on one.
+- **HE-AAC v2 on several CPUs**: this module uses only one for that.
+- **AAC encoding speed on one CPU**: faac is 1.3 to 2.8 times as fast, with lower scores, and fdkaac a
+  little faster for mono.
 - **Memory for AAC**: gen2brain/aac makes about 50 to 110 allocations when it decodes a file, this
   module several hundred.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
-- **MP3 encoding speed**: tphakala/go-mp3 is 3 to 4 times as fast. This module tries many ways
-  to encode each frame, as its scores show. On one CPU it is about as fast as LAME.
-- **MP3 with a constant bitrate of 192 kbit/s**: LAME gets a slightly better score.
-- **Opus encoding on one CPU**: tphakala/go-opus, which has assembly, is 10 to 25% faster for
-  stereo. For the mono file it is twice as fast, and gets a better score for some music. It has
-  only the codec for music and never looks at the sound to choose another one. This module
-  makes the same choices as libopus.
+- **MP3 encoding speed on one CPU**: tphakala/go-mp3, which has assembly, is about as fast.
+- **Opus encoding of mono**: tphakala/go-opus, which has assembly, is about 5% faster. It also gets
+  better scores at 32, 64 and 96 kbit/s. It has only the codec for music and never looks at the
+  sound to choose another one. This module makes the same choices as libopus.
 - **Memory for Opus**: tphakala/go-opus makes fewer allocations when it decodes a file, about 20
   against several hundred.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
@@ -129,8 +124,8 @@ print("Encoding:\n")
 sizes("alac encode")
 print("""## AAC
 
-Decoding of files that fdkaac made, with 64 kbit/s for each channel of AAC-LC. gen2brain/aac returns
-floats, the others integers of 16 bits:
+Decoding of files that fdkaac made, with 64 kbit/s for each channel of AAC-LC. This module and
+gen2brain/aac return floats, the others integers of 16 bits:
 """)
 some = sorted({r["File"] for r in rows if r["Kind"] == "aac decode"})
 speeds("aac decode", 1, some)

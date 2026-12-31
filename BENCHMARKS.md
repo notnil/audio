@@ -14,8 +14,6 @@ start, and to read and write files.
 
 ## Where others win
 
-- **FLAC with six channels**: tphakala/go-flac is faster on one CPU when the MD5 sum is
-  checked, and its level 8 makes smaller files than effort 5 to 7. It also does for mono.
 - **FLAC efforts 6 to 9**: they save little for the time that they take. They are for
   archives.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
@@ -24,19 +22,16 @@ start, and to read and write files.
   try more ways to encode each packet. Effort 1 is faster and makes smaller files than FFmpeg.
 - **Memory for Apple Lossless**: mycophonic/saprobe-alac makes about 60 to 80 allocations when it
   decodes a file, this module 100 to 250.
-- **HE-AAC decoding on one CPU**: gen2brain/aac, which has assembly, is up to 14% faster. It also
-  decodes HE-AAC v2 a little faster on four CPUs, as this module uses only one for that, and
-  the mono file of AAC-LC on one.
+- **HE-AAC v2 on several CPUs**: this module uses only one for that.
+- **AAC encoding speed on one CPU**: faac is 1.3 to 2.8 times as fast, with lower scores, and fdkaac a
+  little faster for mono.
 - **Memory for AAC**: gen2brain/aac makes about 50 to 110 allocations when it decodes a file, this
   module several hundred.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
-- **MP3 encoding speed**: tphakala/go-mp3 is 3 to 4 times as fast. This module tries many ways
-  to encode each frame, as its scores show. On one CPU it is about as fast as LAME.
-- **MP3 with a constant bitrate of 192 kbit/s**: LAME gets a slightly better score.
-- **Opus encoding on one CPU**: tphakala/go-opus, which has assembly, is 10 to 25% faster for
-  stereo. For the mono file it is twice as fast, and gets a better score for some music. It has
-  only the codec for music and never looks at the sound to choose another one. This module
-  makes the same choices as libopus.
+- **MP3 encoding speed on one CPU**: tphakala/go-mp3, which has assembly, is about as fast.
+- **Opus encoding of mono**: tphakala/go-opus, which has assembly, is about 5% faster. It also gets
+  better scores at 32, 64 and 96 kbit/s. It has only the codec for music and never looks at the
+  sound to choose another one. This module makes the same choices as libopus.
 - **Memory for Opus**: tphakala/go-opus makes fewer allocations when it decodes a file, about 20
   against several hundred.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
@@ -50,29 +45,29 @@ All read files that `flac -5` made, and check the checksums of frames.
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | **405** | **690** | **407** | **267** | **264** | **257** | **732** |
-| tphakala | 144 | 577 | 155 | 132 | 142 | 130 | 445 |
-| mewkiz | 44 | 256 | 50 | 30 | 36 | 37 | 143 |
+| **audio** | **432** | **1279** | **420** | **281** | **277** | **282** | **747** |
+| tphakala | 158 | 605 | 158 | 148 | 147 | 152 | 460 |
+| mewkiz | 51 | 263 | 51 | 38 | 40 | 41 | 150 |
 
 | MB/s, 4 CPUs | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | **733** | **783** | **857** | **591** | **503** | **545** | **1026** |
-| tphakala | 154 | 585 | 156 | 138 | 140 | 146 | 447 |
-| mewkiz | 38 | 254 | 49 | 36 | 33 | 38 | 145 |
+| **audio** | **903** | **1861** | **896** | **713** | **663** | **673** | **1095** |
+| tphakala | 153 | 598 | 158 | 145 | 151 | 155 | 463 |
+| mewkiz | 51 | 261 | 50 | 39 | 39 | 41 | 150 |
 
 With the MD5 sum of the samples checked, which cannot be split among CPUs:
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | **238** | 261 | **241** | **183** | **183** | **179** | **321** |
-| tphakala | 121 | **302** | 123 | 111 | 102 | 87 | 260 |
-| flac | 151 | 266 | 159 | 133 | 141 | 119 | 108 |
+| **audio** | **258** | **403** | **246** | **195** | **189** | **192** | **329** |
+| tphakala | 125 | 309 | 126 | 118 | 121 | 125 | 270 |
+| flac | 159 | 275 | 159 | 142 | 144 | 129 | 126 |
 
 | MB/s, 4 CPUs | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | **420** | **359** | **396** | **382** | **385** | **351** | **333** |
-| tphakala | 121 | 300 | 122 | 113 | 106 | 119 | 261 |
-| flac | 161 | 289 | 160 | 144 | 147 | 136 | 156 |
+| **audio** | **463** | **447** | **475** | **461** | **479** | **411** | **366** |
+| tphakala | 121 | 304 | 128 | 121 | 120 | 126 | 269 |
+| flac | 166 | 284 | 161 | 151 | 154 | 147 | 160 |
 
 ## FLAC encoding
 
@@ -81,29 +76,29 @@ the geometric mean.
 
 |  | Size | MB/s, 1 CPU | MB/s, 4 CPUs |
 |---|---:|---:|---:|
-| **audio 1** | 46.14% | 272.8 | 347.3 |
-| **audio 3** | 42.37% | 190.8 | 299.3 |
-| **audio 5** | 42.04% | 148.2 | 265.2 |
-| **audio 7** | 41.94% | 28.0 | 59.4 |
-| **audio 9** | 41.62% | 3.4 | 9.1 |
-| tphakala -0 | 46.82% | 173.0 | 179.1 |
-| flac -0 | 47.37% | 142.0 | 159.3 |
-| tphakala -3 | 42.64% | 119.7 | 126.5 |
-| flac -3 | 44.10% | 124.2 | 138.4 |
-| tphakala -5 | 42.31% | 110.2 | 116.3 |
-| flac -5 | 42.84% | 81.5 | 99.0 |
-| tphakala -8 | 42.00% | 97.6 | 101.7 |
-| flac -8 | 42.45% | 45.7 | 50.4 |
+| **audio 1** | 46.12% | 298.1 | 435.7 |
+| **audio 3** | 42.33% | 204.7 | 410.7 |
+| **audio 5** | 41.99% | 161.8 | 348.3 |
+| **audio 7** | 41.90% | 30.4 | 93.9 |
+| **audio 9** | 41.59% | 3.8 | 12.6 |
+| tphakala -0 | 46.82% | 186.0 | 187.4 |
+| flac -0 | 47.37% | 154.5 | 170.0 |
+| tphakala -3 | 42.64% | 131.3 | 131.0 |
+| flac -3 | 44.10% | 133.2 | 143.4 |
+| tphakala -5 | 42.31% | 121.7 | 120.9 |
+| flac -5 | 42.84% | 96.7 | 102.9 |
+| tphakala -8 | 42.00% | 111.2 | 110.5 |
+| flac -8 | 42.45% | 51.0 | 52.5 |
 
 Sizes for each file:
 
 |  | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio 1** | 73.14% | 5.24% | 71.30% | 61.64% | 49.51% | 49.75% | 12.44% |
-| **audio 3** | 71.85% | 3.94% | 69.00% | 52.76% | 44.04% | 45.80% | 9.17% |
-| **audio 5** | 71.73% | 3.83% | 68.25% | 52.22% | 43.78% | 45.66% | 8.84% |
-| **audio 7** | 71.71% | 3.78% | 68.23% | 52.17% | 43.31% | 45.61% | 8.76% |
-| **audio 9** | 71.27% | 3.65% | 67.56% | 52.02% | 42.68% | 45.54% | 8.62% |
+| **audio 1** | 73.14% | 5.18% | 71.30% | 61.63% | 49.51% | 49.75% | 12.34% |
+| **audio 3** | 71.85% | 3.84% | 69.00% | 52.74% | 44.02% | 45.79% | 9.06% |
+| **audio 5** | 71.73% | 3.71% | 68.25% | 52.20% | 43.75% | 45.65% | 8.69% |
+| **audio 7** | 71.71% | 3.68% | 68.23% | 52.16% | 43.28% | 45.60% | 8.64% |
+| **audio 9** | 71.27% | 3.58% | 67.56% | 52.02% | 42.65% | 45.53% | 8.56% |
 | tphakala -0 | 73.44% | 5.16% | 71.17% | 62.23% | 51.21% | 52.27% | 12.26% |
 | flac -0 | 73.77% | 5.41% | 71.43% | 62.59% | 50.88% | 53.08% | 14.43% |
 | tphakala -3 | 71.85% | 4.09% | 69.42% | 52.99% | 44.27% | 46.06% | 9.81% |
@@ -119,26 +114,26 @@ Decoding of files that FFmpeg made. alicebob/alac only reads the short packets o
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | **131** | **268** | **124** | **71** | **76** | **78** | **229** |
-| mycophonic | 113 | 235 | 106 | 68 | 68 | 68 | 169 |
-| ffmpeg | 52 | 73 | 49 | 29 | 34 | 19 | 11 |
+| **audio** | **114** | **271** | **117** | **67** | **68** | **68** | **202** |
+| mycophonic | 96 | 182 | 102 | 60 | 61 | 62 | 150 |
+| ffmpeg | 45 | 60 | 48 | 27 | 30 | 17 | 9 |
 
 | MB/s, 4 CPUs | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | **409** | **629** | **384** | **233** | **259** | **249** | **666** |
-| mycophonic | 111 | 207 | 100 | 62 | 66 | 64 | 170 |
-| ffmpeg | 68 | 85 | 69 | 38 | 47 | 22 | 10 |
+| **audio** | **352** | **809** | **365** | **219** | **231** | **227** | **578** |
+| mycophonic | 96 | 181 | 99 | 60 | 62 | 61 | 149 |
+| ffmpeg | 63 | 66 | 66 | 35 | 39 | 22 | 9 |
 
 Encoding:
 
 |  | Size | MB/s, 1 CPU | MB/s, 4 CPUs |
 |---|---:|---:|---:|
-| **audio 1** | 43.32% | 92.9 | 268.6 |
-| **audio 3** | 42.89% | 68.9 | 210.0 |
-| **audio 5** | 42.56% | 27.3 | 94.0 |
-| **audio 7** | 42.36% | 12.4 | 42.7 |
-| **audio 9** | 42.14% | 1.4 | 5.0 |
-| ffmpeg | 43.95% | 23.8 | 18.8 |
+| **audio 1** | 43.32% | 83.3 | 235.9 |
+| **audio 3** | 42.89% | 62.3 | 184.9 |
+| **audio 5** | 42.56% | 25.0 | 82.9 |
+| **audio 7** | 42.36% | 11.3 | 39.2 |
+| **audio 9** | 42.14% | 1.3 | 4.6 |
+| ffmpeg | 43.95% | 21.7 | 16.3 |
 
 Sizes for each file:
 
@@ -153,75 +148,75 @@ Sizes for each file:
 
 ## AAC
 
-Decoding of files that fdkaac made, with 64 kbit/s for each channel of AAC-LC. gen2brain/aac returns
-floats, the others integers of 16 bits:
+Decoding of files that fdkaac made, with 64 kbit/s for each channel of AAC-LC. This module and
+gen2brain/aac return floats, the others integers of 16 bits:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | **352** | **284** | **329** | 546 |
-| gen2brain | 304 | 262 | 286 | **657** |
-| tphakala | 101 | 90 | 96 | 143 |
-| ffmpeg | 38 | 45 | 19 | 8 |
-| faad | 53 | 51 | 49 | 48 |
+| **audio** | **439** | **351** | **394** | **818** |
+| gen2brain | 323 | 277 | 294 | 651 |
+| tphakala | 111 | 94 | 96 | 143 |
+| ffmpeg | 41 | 48 | 22 | 8 |
+| faad | 59 | 54 | 51 | 48 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | **528** | **499** | **566** | **687** |
-| gen2brain | 306 | 265 | 289 | 659 |
-| tphakala | 101 | 91 | 96 | 142 |
-| ffmpeg | 28 | 30 | 17 | 6 |
-| faad | 55 | 52 | 52 | 54 |
+| **audio** | **884** | **601** | **726** | **966** |
+| gen2brain | 306 | 271 | 299 | 667 |
+| tphakala | 102 | 92 | 100 | 144 |
+| ffmpeg | 28 | 31 | 19 | 7 |
+| faad | 57 | 52 | 54 | 56 |
 
 HE-AAC with 24 kbit/s for each channel. This module and gen2brain/aac return floats. tphakala/go-aac
 does not decode it:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 158 | 149 | 152 | 164 |
-| gen2brain | **166** | **160** | **160** | **186** |
-| ffmpeg | 37 | 44 | 21 | 8 |
-| faad | 21 | 23 | 21 | 20 |
+| **audio** | **201** | **173** | **169** | **192** |
+| gen2brain | 176 | 164 | 165 | 185 |
+| ffmpeg | 40 | 46 | 22 | 8 |
+| faad | 23 | 23 | 22 | 21 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | **289** | **229** | **246** | **303** |
-| gen2brain | 169 | 160 | 161 | 184 |
-| ffmpeg | 29 | 35 | 18 | 7 |
-| faad | 23 | 23 | 22 | 21 |
+| **audio** | **355** | **326** | **298** | **362** |
+| gen2brain | 165 | 166 | 176 | 185 |
+| ffmpeg | 29 | 36 | 19 | 8 |
+| faad | 22 | 23 | 23 | 22 |
 
 HE-AAC v2, which is one channel and a description of the other, with 32 kbit/s:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short |
 |---|---:|---:|---:|
-| **audio** | 134 | **135** | **131** |
-| gen2brain | **134** | 133 | 129 |
-| ffmpeg | 37 | 44 | 21 |
-| faad | 23 | 24 | 22 |
+| **audio** | **149** | **154** | **148** |
+| gen2brain | 144 | 136 | 129 |
+| ffmpeg | 39 | 45 | 21 |
+| faad | 24 | 24 | 22 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short |
 |---|---:|---:|---:|
-| **audio** | 129 | 130 | 123 |
-| gen2brain | **135** | **137** | **130** |
-| ffmpeg | 28 | 32 | 17 |
-| faad | 23 | 24 | 22 |
+| **audio** | **138** | **144** | **144** |
+| gen2brain | 132 | 131 | 133 |
+| ffmpeg | 29 | 33 | 19 |
+| faad | 24 | 24 | 23 |
 
 Encoding of AAC-LC with 64 kbit/s for each channel:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 12 | 13 | 13 | 24 |
-| tphakala | 8 | 8 | 8 | 20 |
+| **audio** | 15 | 15 | 14 | 28 |
+| tphakala | 9 | 9 | 8 | 20 |
 | ffmpeg | 9 | 7 | 5 | 6 |
-| faac | **38** | **38** | **37** | **37** |
-| fdkaac | 15 | 14 | 14 | 34 |
+| faac | **39** | **41** | **37** | **37** |
+| fdkaac | 16 | 15 | 14 | 33 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 33 | 31 | 36 | 37 |
-| tphakala | 8 | 8 | 8 | 20 |
-| ffmpeg | 6 | 5 | 4 | 5 |
-| faac | **38** | **38** | **39** | **40** |
-| fdkaac | 15 | 14 | 14 | 37 |
+| **audio** | 40 | **39** | **43** | **46** |
+| tphakala | 8 | 8 | 9 | 21 |
+| ffmpeg | 7 | 6 | 5 | 6 |
+| faac | **40** | 38 | 39 | 41 |
+| fdkaac | 15 | 14 | 14 | 38 |
 
 Quality is that which ViSQOL, a model of hearing, gives to 12 clips of music, speech and
 clicks: 5 is the best. Such a model is not a listening test, and the encoder here was
@@ -242,46 +237,46 @@ Decoding of files that LAME made, with 64 kbit/s for each channel:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | **222** | **203** | **213** | **334** |
-| tphakala | 93 | 117 | 123 | 157 |
-| hajimehoshi | 9 | 10 | 11 | 12 |
-| ffmpeg | 23 | 36 | 18 | 8 |
-| mpg123 | 138 | 166 | 131 | 108 |
+| **audio** | **232** | **212** | **217** | **334** |
+| tphakala | 122 | 124 | 126 | 160 |
+| hajimehoshi | 12 | 12 | 12 | 15 |
+| ffmpeg | 37 | 44 | 21 | 9 |
+| mpg123 | 157 | 176 | 141 | 116 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | **288** | **278** | **334** | **421** |
-| tphakala | 116 | 117 | 123 | 156 |
-| hajimehoshi | 7 | 8 | 9 | 13 |
-| ffmpeg | 18 | 15 | 13 | 5 |
-| mpg123 | 137 | 148 | 151 | 147 |
+| **audio** | **448** | **509** | **497** | **510** |
+| tphakala | 121 | 131 | 134 | 166 |
+| hajimehoshi | 12 | 13 | 12 | 16 |
+| ffmpeg | 27 | 34 | 19 | 8 |
+| mpg123 | 174 | 192 | 167 | 167 |
 
 Encoding at the same rate:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 8 | 8 | 10 | 18 |
-| tphakala | **24** | **26** | **36** | **72** |
-| ffmpeg | 6 | 6 | 6 | 4 |
-| lame | 7 | 8 | 9 | 2 |
+| **audio** | **39** | 37 | 37 | **83** |
+| tphakala | 38 | **38** | **37** | 75 |
+| ffmpeg | 8 | 9 | 7 | 6 |
+| lame | 10 | 10 | 9 | 3 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 14 | 13 | 14 | 27 |
-| tphakala | **25** | **29** | **32** | **73** |
-| ffmpeg | 4 | 3 | 3 | 4 |
-| lame | 8 | 9 | 7 | 2 |
+| **audio** | **96** | **105** | **98** | **135** |
+| tphakala | 38 | 38 | 38 | 77 |
+| ffmpeg | 6 | 7 | 6 | 6 |
+| lame | 9 | 11 | 10 | 3 |
 
 Quality for the same clips as for AAC, and the real rates. "audio" and "lame abr" have an
 average bitrate, the others a constant one. This encoder was tuned with these clips too:
 
 |  | 64 kbit/s | 96 kbit/s | 128 kbit/s | 192 kbit/s |
 |---|---:|---:|---:|---:|
-| **audio** | 4.14 (65) | 4.31 (96) | 4.37 (127) | 4.42 (191) |
-| **audio constant** | 4.01 (65) | 4.25 (97) | 4.32 (129) | 4.37 (194) |
+| **audio** | 4.17 (66) | 4.31 (96) | 4.36 (127) | 4.42 (191) |
+| **audio constant** | 4.06 (65) | 4.30 (97) | 4.36 (129) | 4.42 (194) |
+| tphakala | 3.56 (65) | 3.85 (97) | 3.94 (129) | 4.40 (194) |
 | lame | 3.56 (65) | 4.15 (97) | 4.29 (129) | 4.40 (194) |
 | lame abr | 3.55 (63) | 4.14 (91) | 4.29 (120) | 4.39 (182) |
-| tphakala | 3.56 (65) | 3.85 (97) | 3.94 (129) | 4.40 (194) |
 
 ## Opus
 
@@ -289,57 +284,57 @@ Decoding of files that opusenc made, with 64 kbit/s for each channel of music:
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|
-| **audio** | **303** | **156** | **52** | **52** | **58** | **101** |
-| tphakala | 213 | 93 | 45 | 37 | 38 | 69 |
-| pion | 186 | 71 | 37 | 29 | 39 | 31 |
-| opusdec | 104 | 39 | 25 | 21 | 16 | 16 |
-| ffmpeg | 42 | 25 | 18 | 21 | 11 | 6 |
+| **audio** | **311** | **164** | **71** | **66** | **69** | **108** |
+| tphakala | 216 | 109 | 51 | 46 | 49 | 73 |
+| pion | 195 | 100 | 46 | 43 | 43 | 33 |
+| opusdec | 105 | 59 | 28 | 27 | 26 | 19 |
+| ffmpeg | 51 | 46 | 30 | 30 | 17 | 8 |
 
 | MB/s, 4 CPUs | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|
-| **audio** | **305** | **255** | **110** | **91** | **89** | **84** |
-| tphakala | 151 | 102 | 30 | 31 | 39 | 46 |
-| pion | 182 | 93 | 35 | 24 | 31 | 31 |
-| opusdec | 90 | 57 | 22 | 22 | 18 | 11 |
-| ffmpeg | 28 | 27 | 18 | 9 | 9 | 4 |
+| **audio** | **437** | **357** | **170** | **164** | **128** | **117** |
+| tphakala | 218 | 115 | 49 | 45 | 49 | 72 |
+| pion | 195 | 100 | 44 | 42 | 45 | 33 |
+| opusdec | 112 | 61 | 27 | 27 | 27 | 20 |
+| ffmpeg | 47 | 39 | 21 | 23 | 15 | 7 |
 
 With 12 kbit/s for each channel, most of which goes through the codec for speech. A packet
 of speech depends on all those before, so this does not use several CPUs:
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|
-| **audio** | **362** | **127** | **70** | **69** | **75** | **148** |
-| tphakala | 191 | 92 | 31 | 44 | 34 | 80 |
-| pion | 144 | 49 | 28 | 29 | 32 | 59 |
-| opusdec | 105 | 54 | 21 | 27 | 26 | 17 |
-| ffmpeg | 50 | 42 | 24 | 25 | 16 | 5 |
+| **audio** | **367** | **207** | **104** | **103** | **89** | **149** |
+| tphakala | 200 | 106 | 51 | 50 | 45 | 84 |
+| pion | 147 | 82 | 40 | 38 | 34 | 63 |
+| opusdec | 112 | 64 | 29 | 29 | 26 | 19 |
+| ffmpeg | 54 | 48 | 31 | 35 | 18 | 8 |
 
 Encoding with 64 kbit/s for each channel, from samples at 48 kHz:
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|
-| **audio** | 16 | 17 | 16 | 14 | 14 | 24 |
-| tphakala | **18** | **21** | **20** | **17** | **16** | **53** |
-| opusenc | 13 | 14 | 14 | 13 | 10 | 11 |
+| **audio** | **21** | **24** | **22** | **19** | **19** | 52 |
+| tphakala | 18 | 22 | 21 | 18 | 18 | **55** |
+| opusenc | 13 | 15 | 14 | 13 | 13 | 12 |
 
 | MB/s, 4 CPUs | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|
-| **audio** | 15 | **31** | **35** | **31** | **20** | 26 |
-| tphakala | **18** | 21 | 20 | 17 | 18 | **54** |
-| opusenc | 13 | 14 | 13 | 13 | 13 | 12 |
+| **audio** | **21** | **44** | **55** | **60** | **28** | 53 |
+| tphakala | 18 | 22 | 20 | 17 | 18 | **56** |
+| opusenc | 13 | 15 | 14 | 13 | 13 | 12 |
 
 Encoding of the mono file as speech with 12 kbit/s:
 
 | MB/s, 1 CPU | Mono |
 |---|---:|
-| **audio** | **6** |
-| opusenc | 5 |
+| **audio** | **7** |
+| opusenc | 6 |
 
 Quality for the same clips as for AAC, and the real rates:
 
 |  | 32 kbit/s | 48 kbit/s | 64 kbit/s | 96 kbit/s | 128 kbit/s |
 |---|---:|---:|---:|---:|---:|
-| **audio** | 3.92 (34) | 4.07 (51) | 4.18 (69) | 4.40 (102) | 4.51 (136) |
+| **audio** | 3.92 (34) | 4.08 (51) | 4.18 (69) | 4.40 (102) | 4.51 (136) |
 | tphakala | 3.99 (38) | 4.05 (54) | 4.22 (70) | 4.42 (102) | 4.51 (136) |
 | opusenc | 3.93 (35) | 4.07 (52) | 4.17 (70) | 4.40 (102) | 4.51 (135) |
 
@@ -350,33 +345,33 @@ floats. jfreymuth/oggvorbis cannot read the file with 5.1 channels:
 
 | MB/s, 1 CPU | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|
-| **audio** | **646** | **251** | **224** | **220** | **558** |
-| gen2brain | 200 | 114 | 104 | 107 | 188 |
-| ffmpeg | 61 | 34 | 37 | 20 | 9 |
-| oggdec | 115 | 86 | 83 | 72 | 80 |
-| jfreymuth |  | 65 | 61 | 62 | 81 |
+| **audio** | **761** | **283** | **241** | **240** | **611** |
+| gen2brain | 211 | 121 | 106 | 112 | 186 |
+| ffmpeg | 67 | 37 | 39 | 21 | 9 |
+| oggdec | 117 | 87 | 84 | 76 | 87 |
+| jfreymuth |  | 68 | 65 | 64 | 84 |
 
 | MB/s, 4 CPUs | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|
-| **audio** | **804** | **437** | **414** | **343** | **546** |
-| gen2brain | 169 | 110 | 94 | 102 | 181 |
-| ffmpeg | 45 | 19 | 23 | 14 | 7 |
-| oggdec | 112 | 79 | 83 | 76 | 97 |
-| jfreymuth |  | 62 | 61 | 61 | 82 |
+| **audio** | **935** | **576** | **554** | **459** | **647** |
+| gen2brain | 203 | 116 | 107 | 111 | 194 |
+| ffmpeg | 50 | 27 | 24 | 18 | 8 |
+| oggdec | 119 | 89 | 88 | 85 | 106 |
+| jfreymuth |  | 70 | 64 | 67 | 86 |
 
 Encoding at the same rate:
 
 | MB/s, 1 CPU | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|
-| **audio** | **89** | **30** | **30** | **29** | **76** |
-| oggenc | 28 | 16 | 15 | 15 | 18 |
-| gen2brain |  | 10 | 10 | 9 | 16 |
+| **audio** | **90** | **30** | **31** | **29** | **80** |
+| oggenc | 29 | 16 | 15 | 15 | 19 |
+| gen2brain |  | 10 | 10 | 10 | 17 |
 
 | MB/s, 4 CPUs | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|
-| **audio** | **147** | **57** | **42** | **63** | **100** |
-| oggenc | 28 | 14 | 15 | 15 | 19 |
-| gen2brain |  | 10 | 9 | 9 | 15 |
+| **audio** | **168** | **85** | **84** | **77** | **120** |
+| oggenc | 29 | 16 | 15 | 16 | 20 |
+| gen2brain |  | 10 | 10 | 11 | 17 |
 
 Quality for the same clips as for AAC, and the real rates with the headers, which count for clips
 of 6 seconds. The other encoders choose a quality for a rate and use less than that here, so this
@@ -398,15 +393,15 @@ the rate goes down.
 
 |  | 44100 to 48000 Hz | 48000 to 44100 Hz | 48000 to 16000 Hz | 96000 to 44100 Hz |
 |---|---:|---:|---:|---:|
-| **audio Fast** | 974x, -110 dB | 909x, -117 dB | 1621x, -117 dB | 651x, -116 dB |
-| **audio High** | 505x, -141 dB | 500x, -140 dB | 749x, -143 dB | 298x, -142 dB |
-| **audio Best** | 304x, -140 dB | 312x, -141 dB | 388x, -142 dB | 168x, -142 dB |
-| tphakala Low | 300x, -120 dB | 254x, -108 dB | 1333x, -113 dB | 152x, -109 dB |
-| tphakala High | 217x, -134 dB | 139x, -67 dB | 546x, -143 dB | 55x, -73 dB |
-| tphakala VeryHigh | 211x, -134 dB | 139x, -67 dB | 536x, -143 dB | 58x, -73 dB |
-| sox -l | 285x, -115 dB | 325x, -113 dB | 584x, -112 dB | 268x, -113 dB |
-| sox -h | 279x, -135 dB | 271x, -136 dB | 506x, -146 dB | 231x, -136 dB |
-| sox -v | 255x, -145 dB | 249x, -146 dB | 503x, -146 dB | 215x, -146 dB |
+| **audio Fast** | 998x, -110 dB | 955x, -117 dB | 1856x, -117 dB | 664x, -116 dB |
+| **audio High** | 541x, -141 dB | 510x, -140 dB | 763x, -143 dB | 318x, -142 dB |
+| **audio Best** | 310x, -140 dB | 317x, -141 dB | 393x, -142 dB | 173x, -142 dB |
+| tphakala Low | 322x, -120 dB | 261x, -108 dB | 1359x, -113 dB | 156x, -109 dB |
+| tphakala High | 223x, -134 dB | 139x, -67 dB | 551x, -143 dB | 59x, -73 dB |
+| tphakala VeryHigh | 226x, -134 dB | 138x, -67 dB | 554x, -143 dB | 59x, -73 dB |
+| sox -l | 299x, -115 dB | 346x, -113 dB | 613x, -112 dB | 279x, -113 dB |
+| sox -h | 296x, -135 dB | 287x, -136 dB | 543x, -146 dB | 243x, -136 dB |
+| sox -v | 269x, -145 dB | 272x, -146 dB | 538x, -146 dB | 220x, -146 dB |
 
 ## WAV
 
@@ -414,16 +409,16 @@ Reading:
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | 4281 | 906 | 4330 | 3413 | 3378 | 3358 | 3186 |
-| go-audio | 219 | 103 | 209 | 111 | 113 | 103 | 128 |
-| tphakala (bytes) | **5769** | **5822** | **5694** | **5755** | **4459** | **4772** | **14099** |
+| **audio** | 4306 | 1061 | 4396 | 3829 | 3483 | 3587 | 3339 |
+| go-audio | 209 | 118 | 205 | 124 | 117 | 120 | 129 |
+| tphakala (bytes) | **5413** | **5060** | **5519** | **4361** | **5663** | **6166** | **15281** |
 
 Writing:
 
 | MB/s, 1 CPU | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **audio** | 2294 | 1065 | 2476 | 2719 | 3255 | 2877 | 3846 |
-| tphakala (bytes) | **5354** | **5826** | **5364** | **4572** | **5166** | **4859** | **15618** |
+| **audio** | 2150 | 3612 | 2572 | 2993 | 3347 | 2947 | 3849 |
+| tphakala (bytes) | **5573** | **5128** | **5457** | **5320** | **5355** | **5682** | **15331** |
 
 ## Run them
 
