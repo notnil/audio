@@ -211,3 +211,17 @@ func (e *rangeEncoder) finish() int {
 	}
 	return e.off
 }
+
+// patch replaces the first n bits, which were written as if they were unknown.
+func (e *rangeEncoder) patch(v uint32, n uint) {
+	shift := 8 - n
+	mask := byte(1<<n-1) << shift
+	switch {
+	case e.off > 0:
+		e.data[0] = e.data[0]&^mask | byte(v)<<shift
+	case e.held >= 0:
+		e.held = int(byte(e.held)&^mask | byte(v)<<shift)
+	default:
+		e.low = e.low&^(uint32(mask)<<23) | v<<(23+shift)
+	}
+}

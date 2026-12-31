@@ -31,13 +31,17 @@ type codebook struct {
 	residual []uint8
 	predict  []uint8
 	distance []int16
+	costs    []uint8 // of the residual
+	inverse  int32   // of the step
 }
 
 var narrowBook, wideBook = func() (n, w *codebook) {
 	n = &codebook{order: 10, step: 11796, model: &spectrumModelNarrow, residual: residualModelNarrow[:],
-		predict: spectrumPredictNarrow[:], distance: spectrumDistanceNarrow[:]}
+		predict: spectrumPredictNarrow[:], distance: spectrumDistanceNarrow[:],
+		costs: residualCostsNarrow[:], inverse: 356}
 	w = &codebook{order: 16, step: 9830, model: &spectrumModelWide, residual: residualModelWide[:],
-		predict: spectrumPredictWide[:], distance: spectrumDistanceWide[:]}
+		predict: spectrumPredictWide[:], distance: spectrumDistanceWide[:],
+		costs: residualCostsWide[:], inverse: 427}
 	for i := range 32 {
 		n.first[i], n.weights[i], n.choices[i] = spectrumNarrow[i][:], spectrumWeightsNarrow[i][:], spectrumSelectNarrow[i][:]
 		w.first[i], w.weights[i], w.choices[i] = spectrumWide[i][:], spectrumWeightsWide[i][:], spectrumSelectWide[i][:]
@@ -155,8 +159,7 @@ func (v *voice) readSymbols(d *rangeDecoder, frame int, redundant bool, how int)
 	first := d.symbol(b.model[s.kind>>1][:], 8)
 	s.shape[0] = int8(first)
 	for i := range b.order {
-		e := b.choices[first][i/2] >> uint(i&1*4+1) & 7
-		k := d.symbol(b.residual[int(e)*9:][:9], 8)
+		k := d.symbol(b.residual[b.entropy(int8(first), i):][:9], 8)
 		if k == 0 {
 			k -= d.symbol([]uint8{100, 40, 16, 7, 3, 1, 0}, 8)
 		} else if k == 8 {
@@ -178,28 +181,10 @@ func (v *voice) readSymbols(d *rangeDecoder, frame int, redundant bool, how int)
 			s.lag = int32(int16(v.lastLag + int32(delta-9)))
 		} else {
 			s.lag = int32(d.symbol(lagModel[:], 8) * (v.rate >> 1))
-			low := uniform8
-			switch v.rate {
-			case 12:
-				low = uniform6
-			case 8:
-				low = uniform4
-			}
-			s.lag += int32(d.symbol(low, 8))
+			s.lag += int32(d.symbol(lagLowModel(v.rate), 8))
 		}
 		v.lastLag = s.lag
-		var contour []uint8
-		switch {
-		case v.rate == 8 && v.parts == 4:
-			contour = contourModelNarrow[:]
-		case v.rate == 8:
-			contour = contourModelNarrow10[:]
-		case v.parts == 4:
-			contour = contourModel[:]
-		default:
-			contour = contourModel10[:]
-		}
-		s.contour = d.symbol(contour, 8)
+		s.contour = d.symbol(contourSymbols(v.rate, v.parts), 8)
 		s.filter = d.symbol(filterChoiceModel[:], 8)
 		model := [][]uint8{filterModel0[:], filterModel1[:], filterModel2[:]}[s.filter]
 		for i := range v.parts {
@@ -212,6 +197,46 @@ func (v *voice) readSymbols(d *rangeDecoder, frame int, redundant bool, how int)
 	}
 	v.lastKind = s.kind
 	s.seed = int32(d.symbol(uniform4, 8))
+}
+
+// entropy returns where the model of a value of a spectrum is in residual.
+func (b *codebook) entropy(first int8, i int) int {
+	return int(b.choices[first][i/2]>>uint(i&1*4+1)&7) * 9
+}
+
+func lagLowModel(rate int) []uint8 {
+	switch rate {
+	case 12:
+		return uniform6
+	case 8:
+		return uniform4
+	}
+	return uniform8
+}
+
+func contourSymbols(rate, parts int) []uint8 {
+	switch {
+	case rate == 8 && parts == 4:
+		return contourModelNarrow[:]
+	case rate == 8:
+		return contourModelNarrow10[:]
+	case parts == 4:
+		return contourModel[:]
+	}
+	return contourModel10[:]
+}
+
+// contour returns what to add to the pitch period for part i.
+func contour(rate, parts, i, k int) int {
+	switch {
+	case rate == 8 && parts == 4:
+		return int(contoursNarrow[i][k])
+	case rate == 8:
+		return int(contoursNarrow10[i][k])
+	case parts == 4:
+		return int(contours[i][k])
+	}
+	return int(contours10[i][k])
 }
 
 var (
@@ -304,22 +329,7 @@ func readBlock(d *rangeDecoder, x *[16]int16, n int) {
 // readControl turns symbols into the values that they stand for.
 func (v *voice) readControl(c *speechControl, how int) {
 	s := &v.symbols
-	for i := range v.parts {
-		g := s.gains[i]
-		if i == 0 && how != codedDelta {
-			v.gainIndex = max(g, v.gainIndex-16)
-		} else {
-			g -= 4
-			double := 8 + v.gainIndex
-			if g > double {
-				v.gainIndex += g<<1 - double
-			} else {
-				v.gainIndex += g
-			}
-		}
-		v.gainIndex = min(max(v.gainIndex, 0), 63)
-		c.gains[i] = power(min(mulWB(1907825, v.gainIndex)+2090, 3967))
-	}
+	expandGains(&c.gains, &s.gains, &v.gainIndex, how == codedDelta, v.parts)
 
 	order := v.book.order
 	var now, blended [maxOrder]int16
@@ -369,19 +379,8 @@ func (v *voice) readControl(c *speechControl, how int) {
 func (v *voice) readLags(c *speechControl) {
 	lo, hi := 2*v.rate, 18*v.rate
 	for i := range v.parts {
-		k := v.symbols.contour
-		var d int8
-		switch {
-		case v.rate == 8 && v.parts == 4:
-			d = contoursNarrow[i][k]
-		case v.rate == 8:
-			d = contoursNarrow10[i][k]
-		case v.parts == 4:
-			d = contours[i][k]
-		default:
-			d = contours10[i][k]
-		}
-		c.lags[i] = min(max(lo+int(v.symbols.lag)+int(d), lo), hi)
+		d := contour(v.rate, v.parts, i, v.symbols.contour)
+		c.lags[i] = min(max(lo+int(v.symbols.lag)+d, lo), hi)
 	}
 }
 

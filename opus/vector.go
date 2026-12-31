@@ -88,3 +88,21 @@ func turn(x []float32, stride int, c, s float32) {
 		x[i] = float32(c*a) - float32(s*b)
 	}
 }
+
+// dot64 adds up products with twice the precision.
+func dot64(a, b []float32) float64 {
+	var s0, s1, s2, s3 float64
+	b = b[:len(a)]
+	for len(a) >= 4 && len(b) >= 4 {
+		s0 += float64(a[0]) * float64(b[0])
+		s1 += float64(a[1]) * float64(b[1])
+		s2 += float64(a[2]) * float64(b[2])
+		s3 += float64(a[3]) * float64(b[3])
+		a, b = a[4:], b[4:]
+	}
+	s := (s0 + s2) + (s1 + s3)
+	for i, v := range a {
+		s += float64(v) * float64(b[i])
+	}
+	return s
+}

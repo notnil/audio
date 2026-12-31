@@ -1,6 +1,9 @@
 package opus
 
-import "math/bits"
+import (
+	"math"
+	"math/bits"
+)
 
 // The speech codec is defined with integers. The names say the widths of the factors:
 // w is all 32 bits, b the lower 16 bits, t the upper 16.
@@ -118,3 +121,32 @@ func loudness(x []int16) (energy int32, shift int) {
 }
 
 func randomLinear(seed int32) int32 { return 907633515 + seed*196314165 }
+
+// logarithm returns about 128 * log2(x), the opposite of power.
+func logarithm(x int32) int32 {
+	lz := zeros(x)
+	f := int32(bits.RotateLeft32(uint32(x), int(lz)-24)) & 0x7f
+	return f + int32(int64(f*(128-f))*179>>16) + (31-lz)<<7
+}
+
+// sigmoid is an S-shaped function. The argument has 5 bits behind the point, the result 15.
+func sigmoid(x int32) int32 {
+	slope := [6]int32{237, 153, 73, 30, 12, 7}
+	if x < 0 {
+		if x = -x; x >= 6*32 {
+			return 0
+		}
+		return [6]int32{16384, 8812, 3906, 1554, 589, 219}[x>>5] - slope[x>>5]*(x&31)
+	}
+	if x >= 6*32 {
+		return 1<<15 - 1
+	}
+	return [6]int32{16384, 23955, 28861, 31213, 32178, 32548}[x>>5] + slope[x>>5]*(x&31)
+}
+
+func addPositive(a, b int32) int32 { return int32(min(uint32(a)+uint32(b), 1<<31-1)) }
+
+// nearest rounds x.
+func nearest(x float32) int32 { return int32(math.RoundToEven(float64(x))) }
+
+func nearest16(x float32) int16 { return int16(clamp16(nearest(clamp(x, -1<<20, 1<<20)))) }
