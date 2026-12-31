@@ -90,6 +90,10 @@ var (
 
 // add takes samples of all channels, an even number.
 func (l *listener) add(in [][]float32, n int) {
+	if drop := l.read - 32; drop > 64 {
+		l.sounds = l.sounds[:copy(l.sounds, l.sounds[drop:])]
+		l.read -= drop
+	}
 	for at := 0; at < n; {
 		m := min(n-at, 2*(hearSize-l.fill))
 		dst := l.mem[l.fill:]
@@ -561,9 +565,5 @@ func (l *listener) next(n int) (s sound) {
 		high += float32(k * (b - high))
 	}
 	s.musicLow, s.musicHigh = low, high
-	if drop := l.read - 32; drop > 64 {
-		l.sounds = l.sounds[:copy(l.sounds, l.sounds[drop:])]
-		l.read -= drop
-	}
 	return s
 }

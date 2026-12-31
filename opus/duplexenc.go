@@ -101,7 +101,7 @@ const (
 )
 
 // prepare encodes 10 ms to nowhere, so that the next packet has a past.
-func (s *speechEncoder) prepare(in [][]float32, o speechOptions, how int) {
+func (s *speechEncoder) prepare(in [][]float32, o speechOptions, how, known int) {
 	l := s.voices[0].lowpass
 	l.rate = s.voices[0].rate
 	for i := range o.channels {
@@ -112,7 +112,7 @@ func (s *speechEncoder) prepare(in [][]float32, o speechOptions, how int) {
 		}
 	}
 	o.ms, o.effort = 10, 0
-	s.run(nil, in, &o, unknown, false)
+	s.run(nil, in, &o, known, false)
 }
 
 // encode encodes a packet of samples at 48 kHz. It returns the number of bytes, which

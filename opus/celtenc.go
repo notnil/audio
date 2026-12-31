@@ -23,6 +23,9 @@ type celtEncoder struct {
 
 	sound sound // about the frame
 
+	voiced bool  // the speech encoder says so
+	level  int32 // its offset for rounding
+
 	celtChoices
 
 	mem     [2][]float32           // of the input: longestPeriod samples before a frame, and it
@@ -75,6 +78,7 @@ func newCELTEncoder(channels int) *celtEncoder {
 
 func (c *celtEncoder) reset() {
 	c.celtChoices = celtChoices{delayed: 1, spread: spreadNormal, tonal: 256}
+	c.sound, c.voiced, c.level = sound{}, false, 0
 	for j := range c.channels {
 		clear(c.mem[j])
 		clear(c.tail[j][:])
@@ -162,7 +166,7 @@ func (c *celtEncoder) encode(in [][]float32, n int, data []byte, e *rangeEncoder
 	var weak bool
 	channel := 0
 	if c.effort >= 1 {
-		f.transient, weak, strength, channel = c.attack(shortBlock+n, tone, purity, hybrid && room < 15)
+		f.transient, weak, strength, channel = c.attack(shortBlock+n, tone, purity, hybrid && room < 15 && !c.voiced)
 	}
 	purity = min(purity, 1-strength)
 	filter, code := c.chooseFilter(n, !c.alone && free > 12*channels && !hybrid && !silence && tell+16 <= all, free, strength, tone, purity)
@@ -229,11 +233,13 @@ func (c *celtEncoder) encode(in [][]float32, n int, data []byte, e *rangeEncoder
 		selected = c.chooseResolution(f, c.x[channel][:], &b, room, strength)
 	} else {
 		v := 0
-		if f.transient {
+		switch {
+		case hybrid && weak:
 			v = 1
-		}
-		if hybrid && weak {
-			v = 1
+		case hybrid && room < 15 && !c.voiced:
+			selected = oneIf(f.transient)
+		default:
+			v = oneIf(f.transient)
 		}
 		for i := range f.resolution {
 			f.resolution[i] = v
@@ -701,6 +707,11 @@ func (c *celtEncoder) shareOut(f *celtFrame, b *boost, target, now, least, most,
 	}
 	want := base
 	if hybrid {
+		if c.level < 100 {
+			want += 12 << 3 >> (3 - size)
+		} else if c.level > 100 {
+			want -= 18 << 3 >> (3 - size)
+		}
 		want += int((strength - 0.25) * (50 << 3))
 		if strength > 0.7 {
 			want = max(want, 50<<3)
@@ -715,12 +726,12 @@ func (c *celtEncoder) shareOut(f *celtFrame, b *boost, target, now, least, most,
 	if silence {
 		n, used, delta = 2, 2*8<<3, 0
 	}
+	alpha := float32(0.001)
+	if c.count < 970 {
+		c.count++
+		alpha = 1 / float32(c.count+20)
+	}
 	if c.constrained {
-		alpha := float32(0.001)
-		if c.count < 970 {
-			c.count++
-			alpha = 1 / float32(c.count+20)
-		}
 		c.reservoir += used - target
 		c.drift += int(alpha * float32(delta<<(3-size)-c.offset-c.drift))
 		c.offset = -c.drift
