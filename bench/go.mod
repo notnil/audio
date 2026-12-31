@@ -5,6 +5,7 @@ go 1.27.0
 replace github.com/notnil/audio => ../
 
 require (
+	github.com/gen2brain/aac v0.2.1
 	github.com/gen2brain/vorbis v0.1.0
 	github.com/go-audio/wav v1.1.0
 	github.com/hajimehoshi/go-mp3 v0.3.4

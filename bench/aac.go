@@ -5,9 +5,11 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 
+	gen2brainaac "github.com/gen2brain/aac"
 	tphakalaaac "github.com/tphakala/go-aac/pcm"
 
 	"github.com/notnil/audio"
@@ -80,8 +82,33 @@ func benchAAC(name, path string, src *audio.Buffer) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	decodeAAC("aac decode", name, out, len(raw), file)
+
+	// Distributions often leave these profiles out of the library.
+	for _, p := range []struct{ kind, number string }{{"aac decode HE", "5"}, {"aac decode HE v2", "29"}} {
+		if p.number == "29" && src.Channels != 2 {
+			continue
+		}
+		k := strconv.Itoa(24*src.Channels) + "k"
+		if p.number == "29" {
+			k = "32k"
+		}
+		if err := exec.Command("fdkaac", "-S", "-f", "2", "-p", p.number, "-b", k, "-o", out, path).Run(); err != nil {
+			log.Printf("%s: fdkaac has no profile %s: %v", name, p.number, err)
+			continue
+		}
+		file, err := os.ReadFile(out)
+		if err != nil {
+			log.Fatal(err)
+		}
+		decodeAAC(p.kind, name, out, len(raw), file)
+	}
+}
+
+// decodeAAC compares the decoders with an ADTS file.
+func decodeAAC(kind, name, path string, raw int, file []byte) {
 	var buf []byte
-	measure("aac decode", "audio", name, len(raw), func() (int, error) {
+	measure(kind, "audio", name, raw, func() (int, error) {
 		r, err := aac.NewReader(readSeeker{bytes.NewReader(file)})
 		if err != nil {
 			return 0, err
@@ -94,18 +121,38 @@ func benchAAC(name, path string, src *audio.Buffer) {
 			if err != nil {
 				return 0, err
 			}
-			buf = pcm.Append(buf[:0], b, pcm.S16LE)
+			if kind == "aac decode" { // floats are enough for the others, as from gen2brain
+				buf = pcm.Append(buf[:0], b, pcm.S16LE)
+			}
 		}
 	})
-	measure("aac decode", "tphakala", name, len(raw), func() (int, error) {
-		d, err := tphakalaaac.NewDecoder(readSeeker{bytes.NewReader(file)})
+	floats := make([]float32, 8192)
+	measure(kind, "gen2brain", name, raw, func() (int, error) {
+		r, err := gen2brainaac.NewReader(bytes.NewReader(file))
 		if err != nil {
 			return 0, err
 		}
-		_, err = io.Copy(io.Discard, struct{ io.Reader }{d})
-		return len(file), err
+		for {
+			_, err := r.Read(floats)
+			if err == io.EOF {
+				return len(file), nil
+			}
+			if err != nil {
+				return 0, err
+			}
+		}
 	})
+	if kind == "aac decode" { // it has no HE-AAC
+		measure(kind, "tphakala", name, raw, func() (int, error) {
+			d, err := tphakalaaac.NewDecoder(readSeeker{bytes.NewReader(file)})
+			if err != nil {
+				return 0, err
+			}
+			_, err = io.Copy(io.Discard, struct{ io.Reader }{d})
+			return len(file), err
+		})
+	}
 	size := func() int { return len(file) }
-	command("aac decode", "ffmpeg", name, len(raw), size, "ffmpeg", "-v", "error", "-threads", "1", "-i", out, "-f", "s16le", "-y", "/dev/null")
-	command("aac decode", "faad", name, len(raw), size, "faad", "-q", "-o", "/dev/null", out)
+	command(kind, "ffmpeg", name, raw, size, "ffmpeg", "-v", "error", "-threads", "1", "-i", path, "-f", "s16le", "-y", "/dev/null")
+	command(kind, "faad", name, raw, size, "faad", "-q", "-o", "/dev/null", path)
 }

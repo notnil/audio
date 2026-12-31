@@ -1,4 +1,5 @@
-// Package aac encodes and decodes AAC-LC, the codec of most MP4 files.
+// Package aac encodes and decodes AAC-LC, the codec of most MP4 files. It also decodes HE-AAC
+// and HE-AAC v2, which add high frequencies and stereo to AAC-LC at low bitrates.
 //
 // Decoder and Encoder handle packets as they are in MP4 and Matroska files. Reader
 // and Writer are for ADTS files, whose names end in .aac.
@@ -91,7 +92,12 @@ type Reader struct {
 	next   int
 	number int64 // of the next frame to read
 	skip   int64 // samples to drop after seeking
-	last   []byte
+	seeked bool
+	before [][]byte // some frames before this batch, which prepare it
+
+	// For HE-AAC.
+	follower *Decoder // knows the state before the frames that prepare
+	bits     bits
 }
 
 type frame struct {
@@ -144,12 +150,39 @@ func NewReader(r io.Reader) (*Reader, error) {
 	if err := d.config.check(); err != nil {
 		return nil, err
 	}
-	if _, err := newDecoder(d.config); err != nil {
+	d.off -= h.length // read it again
+	if h.blocks == 1 && !d.config.detect(data) {
+		// Files cut out of others start without the header for high frequencies.
+		at := h.length
+		for range 63 {
+			if !d.fill(at + headerSize) {
+				break
+			}
+			h, err := parseHeader(d.buf[d.off+at:])
+			if err != nil || !h.same(&d.first) || h.blocks > 1 || !d.fill(at+h.length) {
+				break
+			}
+			if d.config.detect(d.buf[d.off+at+h.size : d.off+at+h.length]) {
+				break
+			}
+			at += h.length
+		}
+	}
+	x, err := newDecoder(d.config)
+	if err != nil {
 		return nil, err
 	}
-	d.format, _ = d.config.format()
-	d.off -= h.length // read it again
+	d.format = x.format
 	return d, nil
+}
+
+// frameLen returns the number of samples that each block gives.
+func (d *Reader) frameLen() int64 {
+	n := int64(d.config.FrameLen)
+	if d.config.SBR && d.config.ExtensionRate != d.config.SampleRate {
+		n *= 2
+	}
+	return n
 }
 
 // fill makes n bytes available at off. It returns false if there are not as many.
@@ -271,7 +304,7 @@ func (d *Reader) Next() (*audio.Buffer, error) {
 func (d *Reader) read() error {
 	workers := par.Workers(d.Workers)
 	d.frames, d.next = d.frames[:0], 0
-	size := int64(d.config.FrameLen)
+	size := d.frameLen()
 	var end error
 	for len(d.frames) < batch*workers {
 		data, h, lost, err := d.frame()
@@ -326,32 +359,115 @@ func (d *Reader) read() error {
 		}
 		d.decoders = append(d.decoders, x)
 	}
-	last := d.last
-	d.last = d.frames[n-1].data
-	par.EachWorker((n+batch-1)/batch, workers, func(worker, i int) {
-		x := d.decoders[worker]
-		x.Reset()
-		before := last
-		if i > 0 {
-			before = d.frames[i*batch-1].data
+	if d.config.SBR {
+		if err := d.decodeHigh(workers); err != nil {
+			return err
 		}
-		if before != nil {
-			x.Decode(before) // only for what it leaves to the next one
-		}
-		for j := i * batch; j < min(n, (i+1)*batch); j++ {
-			var b *audio.Buffer
-			b, d.errs[j] = x.Decode(d.frames[j].data)
-			if b != nil {
-				x.out, *d.ready[j] = *d.ready[j], x.out
+	} else {
+		par.EachWorker((n+batch-1)/batch, workers, func(worker, i int) {
+			x := d.decoders[worker]
+			x.Reset()
+			if i > 0 {
+				x.Decode(d.frames[i*batch-1].data) // only for what it leaves to the next one
+			} else if len(d.before) > 0 {
+				x.Decode(d.before[len(d.before)-1])
 			}
-		}
-	})
+			d.decode(x, i*batch, min(n, (i+1)*batch))
+		})
+		d.before = append(d.before[:0], d.frames[n-1].data)
+	}
 	if end != nil && end != io.EOF && d.err == nil {
 		d.err = nil
 		d.frames = append(d.frames, frame{})
 		d.errs = append(d.errs, end)
 		d.ready = append(d.ready, new(audio.Buffer))
 	}
+	return nil
+}
+
+// decode decodes some of the frames.
+func (d *Reader) decode(x *Decoder, from, to int) {
+	for i := from; i < to; i++ {
+		var b *audio.Buffer
+		b, d.errs[i] = x.Decode(d.frames[i].data)
+		if b != nil {
+			x.out, *d.ready[i] = *d.ready[i], x.out
+		}
+	}
+}
+
+// prepare is how many packets of HE-AAC to decode before others for the same samples as from a decoder that
+// started long before: one for the core, one for the high frequencies, and one whose last samples
+// are right.
+const prepare = 3
+
+// decodeHigh decodes the frames of HE-AAC.
+func (d *Reader) decodeHigh(workers int) error {
+	n := len(d.frames)
+	if d.config.PS || workers == 1 {
+		// These need all packets in order.
+		x := d.decoders[0]
+		if d.seeked {
+			x.Reset()
+			for _, p := range d.before {
+				x.Decode(p)
+			}
+			d.before, d.seeked = d.before[:0], false
+		}
+		d.decode(x, 0, n)
+		return nil
+	}
+
+	if d.follower == nil {
+		x, err := newDecoder(d.config)
+		if err != nil {
+			return err
+		}
+		d.follower = x
+	}
+	if d.seeked {
+		d.follower.Reset()
+		d.seeked = false
+	}
+	// All packets, with those before this batch.
+	packets := d.before
+	for i := range d.frames {
+		packets = append(packets, d.frames[i].data)
+	}
+	first := len(d.before)
+	pieces, good := make([][]piece, len(packets)), make([]bool, len(packets))
+	par.EachWorker((len(packets)+batch-1)/batch, workers, func(worker, i int) {
+		x := d.decoders[worker]
+		for j := i * batch; j < min(len(packets), (i+1)*batch); j++ {
+			pieces[j], good[j] = x.scan(packets[j])
+		}
+	})
+	// The state before the first packet that prepares each part.
+	parts := (n + batch - 1) / batch
+	states := make([]snapshot, parts)
+	last := max(len(packets)-prepare, 0)
+	h := d.follower.high
+	for i := range states {
+		if first+i*batch <= prepare {
+			states[i] = h.snapshot()
+		}
+	}
+	for j := range last {
+		if i := j + prepare - first; i >= 0 && i%batch == 0 && i/batch < parts {
+			states[i/batch] = h.snapshot()
+		}
+		h.follow(&d.bits, packets[j], pieces[j], good[j])
+	}
+	par.EachWorker(parts, workers, func(worker, i int) {
+		x := d.decoders[worker]
+		x.Reset()
+		x.high.restore(states[i])
+		for j := max(first+i*batch-prepare, 0); j < first+i*batch; j++ {
+			x.Decode(packets[j])
+		}
+		d.decode(x, i*batch, min(n, (i+1)*batch))
+	})
+	d.before = append([][]byte(nil), packets[last:]...)
 	return nil
 }
 
@@ -387,8 +503,13 @@ func (d *Reader) SeekTo(sample int64) error {
 		return err
 	}
 	d.buf, d.off, d.eof, d.err = d.buf[:0], 0, false, nil
-	d.frames, d.next, d.last, d.number = d.frames[:0], 0, nil, 0
-	size := int64(d.config.FrameLen)
+	d.frames, d.next, d.before, d.number = d.frames[:0], 0, nil, 0
+	d.seeked = true
+	size := d.frameLen()
+	need := int64(1)
+	if d.config.SBR {
+		need = 64 // up to a header, which tells how the high frequencies are divided
+	}
 	for d.number < sample/size {
 		data, h, _, err := d.frame()
 		if err != nil {
@@ -403,8 +524,8 @@ func (d *Reader) SeekTo(sample int64) error {
 			break
 		}
 		d.number += int64(h.blocks)
-		if d.number == sample/size && h.blocks == 1 {
-			d.last = bytes.Clone(data)
+		if left := sample/size - d.number; left < need && h.blocks == 1 {
+			d.before = append(d.before, bytes.Clone(data))
 		}
 	}
 	d.skip = sample - d.number*size

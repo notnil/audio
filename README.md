@@ -9,7 +9,7 @@ standard library.
 | Package | What it does | Not supported |
 |---|---|---|
 | `audio` | samples, channel layouts, conversion between integers and floats, dither, mixing to other layouts | |
-| `aac` | reads and writes AAC-LC: packets for MP4 and Matroska files, and ADTS files; up to 8 channels, 7 to 96 kHz | HE-AAC (only its AAC-LC core is decoded), Main, LTP and SSR profiles, coupling channels, LATM |
+| `aac` | reads and writes AAC-LC, and reads HE-AAC and HE-AAC v2: packets for MP4 and Matroska files, and ADTS files; up to 8 channels, 7 to 96 kHz | HE-AAC when writing, xHE-AAC, Main, LTP and SSR profiles, coupling channels, LATM |
 | `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5 | FLAC in Ogg; cue sheets are skipped |
 | `mp3` | reads and writes MP3: files with tags, seeking and exact lengths, and single frames; average or constant bitrates, 8 to 48 kHz; also reads layers 1 and 2 (`.mp2`) | layers 1 and 2 when writing; intensity stereo when writing |
 | `opus` | reads and writes Opus: packets for MP4, Matroska and WebM files, and Ogg files with tags, pictures and seeking; speech and music, up to 8 channels (reading: 255), lost packets | deep PLC and other extensions with neural networks, ambisonics |
@@ -94,6 +94,9 @@ packets, err := enc.Encode(b)
 
 The first `aac.Delay` samples come before the sound.
 
+Many files with HE-AAC do not say so in their configuration. `aac.Detect` looks into the first packet
+and returns the full configuration, for `aac.NewDecoder`. `aac.NewReader` does this by itself.
+
 ## MP3
 
 `mp3.NewReader` leaves out the silence that encoders add, if the file says how much there is, and
@@ -166,7 +169,9 @@ Over all test files, the FLAC encoder at its default effort runs at 148 MB/s and
 files of 42.0% of the original size. `flac -5` runs at 82 MB/s for 42.8%, and `flac -8` at
 46 MB/s for 42.5%. The best of tphakala/go-flac is 98 MB/s for 42.0%.
 
-AAC decoding on one CPU is about three times as fast as in tphakala/go-aac. The encoder
+AAC decoding on one CPU is about three times as fast as in tphakala/go-aac. gen2brain/aac, which has
+assembly, is about as fast as this module: up to 15% slower or 20% faster for AAC-LC, and up to 14%
+faster for HE-AAC. On four CPUs this module is faster, except for HE-AAC v2. The encoder
 is about 1.5 times as fast as that of go-aac. In a model of hearing it has the best score
 of five encoders from 64 to 128 kbit/s for stereo, but not at 192 kbit/s.
 
@@ -193,7 +198,8 @@ some places, such as FLAC with six channels and resampling at the highest qualit
   in them, and only two of the deliberately faulty files give errors.
 - The reference decoder accepts what the FLAC encoder writes at all efforts.
 - AAC decodes to the same samples as in FFmpeg, up to rounding, for files from three
-  encoders, and FFmpeg does so for files from this one.
+  encoders, and FFmpeg does so for files from this one. HE-AAC and HE-AAC v2 also do, for files
+  from the FDK encoder and for made-up streams that use all parts of the format.
 - MP3 decodes to the samples of the official test vectors and of `mpg123`, up to rounding. FFmpeg
   does so for files from the encoder here, at all sample rates.
 - For 40 kinds of Opus streams, the decoder is in the same state as libopus after each packet.
