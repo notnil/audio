@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -79,6 +80,23 @@ func TestFourier(t *testing.T) {
 		}
 		if math.Abs(u-float64(a[k])) > 1e-4 || math.Abs(v-float64(b[k])) > 1e-4 {
 			t.Fatalf("%d: got %v %v, want %v %v", k, a[k], b[k], u, v)
+		}
+	}
+}
+
+func TestEight(t *testing.T) {
+	for _, n := range []int{32, 64} {
+		x, y, z, tmp := input(8*n), make([]float32, 8*n), make([]float32, 8*n), make([]float32, 16*n)
+		p := New(n)
+		for j := range 8 {
+			p.Transform(y[j*n:][:n], x[j*n:][:n], tmp)
+		}
+		a, b := make([]float32, 8*n), make([]float32, 8*n)
+		Columns(a, x, n)
+		NewEight(n).Transform(b, a, tmp)
+		Rows(z, b, n)
+		if !slices.Equal(y, z) {
+			t.Errorf("size %d: eight transforms at once differ from single ones", n)
 		}
 	}
 }

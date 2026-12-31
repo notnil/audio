@@ -26,6 +26,8 @@ type Decoder struct {
 	noise  uint32
 	ms     [120]bool
 	high   *highDecoder // of HE-AAC
+
+	replicated bool // there was data for high frequencies
 }
 
 // bands has the borders of the bands and the limits of TNS.
@@ -218,6 +220,9 @@ func (d *Decoder) block(out [][]float32) error {
 				return err
 			}
 			for i := range n {
+				if d.high != nil && d.high.scanning {
+					break
+				}
 				c := &d.ch[i]
 				d.bank.synthesize(out[d.order[ch+i]], c.spec[:], c.sequence, c.shape, &d.tails[ch+i], &d.work)
 			}
@@ -245,6 +250,9 @@ func (d *Decoder) block(out [][]float32) error {
 				n += b.read(8) - 1
 			}
 			next := b.pos + 8*int(n)
+			if kind := b.peek() >> 60; n > 0 && (kind == 13 || kind == 14) {
+				d.replicated = true
+			}
 			if d.high != nil && last >= 0 && n > 0 && next <= b.end {
 				d.high.extension(b, last, next)
 			}

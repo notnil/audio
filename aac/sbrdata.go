@@ -38,9 +38,8 @@ type sbrBands struct {
 	fine    []int // the bands of envelopes with a high resolution
 	rough   []int // and a low one
 	noise   []int
-	limits  []int // where gains are limited together
-	first   int   // subband that is made up
-	count   int   // of those that are
+	first   int // subband that is made up
+	count   int // of those that are
 	patches []patch
 	from    [64]int // the subband that each one is made of
 	noiseOf [64]int // the band of the noise floor
@@ -92,7 +91,10 @@ var sbrBooks struct {
 	level, likeness   [2]lookup // over time
 	levelFine         [2]lookup
 	phase, totalPhase [2]lookup
-	window            [640]float32
+	window            [640]float32 // of the synthesis
+	windowOut         [320]float32 // the same at half the rate
+	windowIn          [320]float32
+	noiseWave         [2][512 + maxReplica]float32
 }
 
 func signedLookup(codes []uint32, first int) lookup {
@@ -123,6 +125,20 @@ func initSBR() {
 		} else {
 			b.window[i] = sign(i) * sign(640-i) * bankWindow[640-i]
 		}
+	}
+	for i := range 64 {
+		for j := range 5 {
+			b.windowIn[64*(4-j)+i] = b.window[2*(63-i+64*j)]
+		}
+	}
+	for i := range b.noiseWave[0] {
+		b.noiseWave[0][i], b.noiseWave[1][i] = noiseValues[i&511][0], noiseValues[i&511][1]
+	}
+	for i := range b.windowOut {
+		b.windowOut[i] = b.window[2*i] / 64
+	}
+	for i := range b.window {
+		b.window[i] /= 64
 	}
 }
 
@@ -384,11 +400,10 @@ func (b *sbrBands) patch(start, rate int) error {
 	return nil
 }
 
-// limit sets the bands of the limiter.
-func (b *sbrBands) limit(kind int) {
+// limits returns the bands of the limiter.
+func (b *sbrBands) limits(kind int) []int {
 	if kind == 0 {
-		b.limits = []int{b.first, b.first + b.count}
-		return
+		return []int{b.first, b.first + b.count}
 	}
 	each := [4]float64{0, 1.2, 2, 3}[kind]
 	borders := []int{b.first}
@@ -410,7 +425,7 @@ func (b *sbrBands) limit(kind int) {
 			i++
 		}
 	}
-	b.limits = l
+	return l
 }
 
 // readHeader reads what changes rarely.
@@ -604,7 +619,7 @@ func (c *sbrChannel) envelope(b *bits, bands *sbrBands, balance bool) error {
 			}
 		}
 		for _, v := range e[:n] {
-			if v < 0 || v > 127 {
+			if v < 0 || v > int16(127>>coarse) {
 				return errSBR
 			}
 		}
@@ -644,7 +659,8 @@ func (c *sbrChannel) floor(b *bits, bands *sbrBands, balance bool) error {
 	return nil
 }
 
-func (c *sbrChannel) tones(b *bits, bands *sbrBands) {
+// readSines reads which bands have a sine.
+func (c *sbrChannel) readSines(b *bits, bands *sbrBands) {
 	c.sines = [maxReplica]bool{}
 	if b.flag() {
 		for i := range len(bands.fine) - 1 {

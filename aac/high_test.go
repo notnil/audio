@@ -2,12 +2,16 @@ package aac
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
+	"io"
 	"math"
 	mathbits "math/bits"
 	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -506,7 +510,11 @@ func TestRandomHigh(t *testing.T) {
 	if err != nil {
 		t.Skip("no ffmpeg")
 	}
-	for seed := range 120 {
+	seeds := 120
+	if testing.Short() {
+		seeds = 12
+	}
+	for seed := range seeds {
 		r := rand.New(rand.NewSource(int64(seed)))
 		rate := []int{16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000}[r.Intn(8)]
 		channels, stereo := 1+seed%2, seed%4 == 2
@@ -549,5 +557,200 @@ func TestRandomHigh(t *testing.T) {
 				t.Errorf("%d: %d Hz, %d channels, stereo %v: channel %d differs by %.1f dB, from packet %.2f on", seed, rate, channels, stereo, c, db, float64(first)/2048)
 			}
 		}
+	}
+}
+
+// TestHighWorkers checks that files of HE-AAC are the same with any number of goroutines, and after
+// seeking.
+func TestHighWorkers(t *testing.T) {
+	for seed, channels := range []int{1, 2, 2, 1} {
+		r := rand.New(rand.NewSource(int64(seed)))
+		file := randomHigh(r, 44100, channels, 300, seed == 3, true)
+		if seed == 2 {
+			for range 20 { // in some packets, but not in their headers
+				at := r.Intn(len(file) - 200)
+				for file[at] != 0xff || file[at+1] != 0xf1 || file[at+2] != 1<<6|7<<2 {
+					at++
+				}
+				file[at+7+r.Intn(100)] ^= 1 << r.Intn(8)
+			}
+		}
+		decode := func(workers int, from int64) (*audio.Buffer, int) {
+			d, err := NewReader(bytes.NewReader(file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.Workers = workers
+			if from > 0 {
+				d.Next()
+				if err := d.SeekTo(from); err != nil {
+					t.Fatal(err)
+				}
+			}
+			all, damaged := &audio.Buffer{Format: d.Format()}, 0
+			for {
+				b, err := d.Next()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					damaged++
+					continue
+				}
+				all.Append(b)
+			}
+			return all, damaged
+		}
+		want, damaged := decode(1, 0)
+		if seed == 2 && damaged == 0 || seed != 2 && damaged > 0 {
+			t.Errorf("%d: %d packets are damaged", seed, damaged)
+		}
+		for _, workers := range []int{2, 3, 7} {
+			got, n := decode(workers, 0)
+			if n != damaged || got.Len() != want.Len() {
+				t.Fatalf("%d: %d samples and %d damaged packets with %d workers, not %d and %d", seed, got.Len(), n, workers, want.Len(), damaged)
+			}
+			for c := range got.Float {
+				for i, v := range got.Float[c] {
+					if v != want.Float[c][i] {
+						t.Fatalf("%d: with %d workers, sample %d is %g, not %g", seed, workers, i, v, want.Float[c][i])
+					}
+				}
+			}
+		}
+		if seed == 2 {
+			continue
+		}
+		// Close to the start there is no difference.
+		for _, workers := range []int{1, 4} {
+			got, _ := decode(workers, 40000)
+			if got.Len() != want.Len()-40000 {
+				t.Fatalf("%d: %d samples after seeking, not %d", seed, got.Len(), want.Len()-40000)
+			}
+			for c := range got.Float {
+				if !slices.Equal(got.Float[c], want.Float[c][40000:]) {
+					t.Errorf("%d: other samples after seeking with %d workers", seed, workers)
+				}
+			}
+			if got, _ = decode(workers, 400001); got.Len() != want.Len()-400001 {
+				t.Errorf("%d: %d samples after seeking, not %d", seed, got.Len(), want.Len()-400001)
+			}
+		}
+	}
+}
+
+func TestDetect(t *testing.T) {
+	plain := (&Config{Object: 2, SampleRate: 22050, ChannelConfig: 1, FrameLen: 1024}).Append(nil)
+	r := rand.New(rand.NewSource(1))
+	for _, stereo := range []bool{false, true} {
+		file := randomHigh(r, 44100, 1, 40, stereo, false)
+		h, _ := parseHeader(file)
+		config := Detect(plain, file[7:h.length])
+		d, err := NewDecoder(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := d.Format(); f.SampleRate != 44100 || f.Channels == 2 != stereo {
+			t.Errorf("stereo %v: the format is %v", stereo, f)
+		}
+		if again := Detect(config, file[7:h.length]); &again[0] != &config[0] {
+			t.Error("Detect changes a full configuration")
+		}
+		b, err := d.Decode(file[7:h.length])
+		if err != nil || b.Len() != 2048 {
+			t.Errorf("stereo %v: %v", stereo, err)
+		}
+
+		// Without the first packets, which have headers, the others still tell.
+		var cut []byte
+		for p, i := file, 0; len(p) > 0; i++ {
+			h, _ := parseHeader(p)
+			if i > 0 {
+				cut = append(cut, p[:h.length]...)
+			}
+			p = p[h.length:]
+		}
+		if x, err := NewReader(bytes.NewReader(cut)); err != nil || x.Format().SampleRate != 44100 {
+			t.Errorf("stereo %v: a cut file has the wrong format", stereo)
+		} else if b, err := audio.ReadAll(x); err != nil || b.Len() == 0 {
+			t.Error(err)
+		}
+	}
+	if c := Detect(plain, []byte{1, 2, 3}); &c[0] != &plain[0] {
+		t.Error("Detect changes the configuration for a damaged packet")
+	}
+}
+
+func FuzzHigh(f *testing.F) {
+	configs := []Config{
+		{SampleRate: 22050, ChannelConfig: 1, FrameLen: 1024, PS: true, ExtensionRate: 44100},
+		{SampleRate: 24000, ChannelConfig: 1, FrameLen: 960, PS: true, ExtensionRate: 48000},
+		{SampleRate: 48000, ChannelConfig: 2, FrameLen: 1024, ExtensionRate: 96000},
+		{SampleRate: 32000, ChannelConfig: 2, FrameLen: 960, ExtensionRate: 32000},
+		{SampleRate: 16000, ChannelConfig: 6, FrameLen: 1024, ExtensionRate: 32000},
+		{SampleRate: 22050, ChannelConfig: 1, FrameLen: 1024, PS: true, ExtensionRate: 22050},
+	}
+	for i := range configs {
+		channels := min(configs[i].ChannelConfig, 2)
+		file := randomHigh(rand.New(rand.NewSource(int64(i))), 2*configs[i].SampleRate, channels, 12, channels == 1, true)
+		for range 3 {
+			h, _ := parseHeader(file)
+			file = file[h.length:]
+		}
+		var packets []byte
+		for range 3 {
+			h, _ := parseHeader(file)
+			packets = append(packets, byte(h.length-7), byte((h.length-7)>>8))
+			packets = append(packets, file[7:h.length]...)
+			file = file[h.length:]
+		}
+		f.Add(byte(i), packets)
+	}
+	f.Fuzz(func(t *testing.T, kind byte, data []byte) {
+		c := configs[int(kind)%len(configs)]
+		c.Object, c.SBR = 2, true
+		if err := c.check(); err != nil {
+			t.Fatal(err)
+		}
+		d, err := newDecoder(&c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 6 {
+			if len(data) < 2 {
+				break
+			}
+			n := min(int(data[0])|int(data[1])<<8, len(data)-2)
+			b, err := d.Decode(data[2:][:n])
+			data = data[2+n:]
+			if err != nil {
+				continue
+			}
+			for _, x := range b.Float {
+				for _, v := range x {
+					if v != v || v > 1e30 || v < -1e30 {
+						t.Fatalf("a sample of %g", v)
+					}
+				}
+			}
+		}
+	})
+}
+
+// TestHighSame checks that vectors change nothing, and neither does anything else.
+func TestHighSame(t *testing.T) {
+	sum := crc32.NewIEEE()
+	for seed := range 6 {
+		file := randomHigh(rand.New(rand.NewSource(int64(seed))), 48000, 1+seed%2, 20, seed%4 == 0, true)
+		b, err := Decode(bytes.NewReader(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range b.Float {
+			binary.Write(sum, binary.LittleEndian, x)
+		}
+	}
+	if got := sum.Sum32(); got != 0xd4680efc && runtime.GOARCH == "amd64" {
+		t.Errorf("the output has changed: its check sum is %#x", got)
 	}
 }

@@ -172,17 +172,20 @@ func (c *Config) Append(b []byte) []byte {
 	var v uint64
 	n := 0
 	put := func(x uint64, bits int) { v, n = v<<bits|x, n+bits }
-	put(uint64(c.Object), 5)
-	index := 15
-	for i, r := range rates {
-		if r == c.SampleRate {
-			index = i
+	rate := func(rate int) {
+		index := 15
+		for i, r := range rates {
+			if r == rate {
+				index = i
+			}
+		}
+		put(uint64(index), 4)
+		if index == 15 {
+			put(uint64(rate), 24)
 		}
 	}
-	put(uint64(index), 4)
-	if index == 15 {
-		put(uint64(c.SampleRate), 24)
-	}
+	put(uint64(c.Object), 5)
+	rate(c.SampleRate)
 	put(uint64(c.ChannelConfig), 4)
 	if c.FrameLen == 960 {
 		put(1, 1)
@@ -190,10 +193,26 @@ func (c *Config) Append(b []byte) []byte {
 		put(0, 1)
 	}
 	put(0, 2)
-	v <<= -n & 7
-	for n = (n + 7) &^ 7; n > 0; n -= 8 {
-		b = append(b, byte(v>>(n-8)))
+	flush := func() {
+		for ; n >= 8; n -= 8 {
+			b = append(b, byte(v>>(n-8)))
+		}
 	}
+	flush()
+	if c.SBR {
+		// Older decoders do not read this far.
+		put(0x2b7, 11)
+		put(5, 5)
+		put(1, 1)
+		rate(c.ExtensionRate)
+		flush()
+		if c.PS {
+			put(0x548, 11)
+			put(1, 1)
+		}
+	}
+	put(0, -n&7)
+	flush()
 	return b
 }
 

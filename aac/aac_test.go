@@ -79,7 +79,11 @@ func TestDecode(t *testing.T) {
 				}
 				continue
 			}
-			if db, most := difference(want.Float[c], got.Float[c]); most > 4./(1<<23) {
+			limit := 4. / (1 << 23)
+			if got.SampleRate == 44100 && (strings.HasSuffix(name, "high.aac") || strings.HasSuffix(name, "stereo.aac")) {
+				limit = 1e-5 // HE-AAC divides by small differences
+			}
+			if db, most := difference(want.Float[c], got.Float[c]); most > limit {
 				t.Errorf("%s, channel %d: error of %g, %.0f dB", name, c, most, db)
 			}
 		}
@@ -170,9 +174,13 @@ func TestConfig(t *testing.T) {
 		{Object: 2, SampleRate: 44100, ChannelConfig: 2, FrameLen: 1024},
 		{Object: 2, SampleRate: 8000, ChannelConfig: 1, FrameLen: 960},
 		{Object: 2, SampleRate: 12345, ChannelConfig: 7, FrameLen: 1024},
+		{Object: 2, SampleRate: 24000, ChannelConfig: 2, FrameLen: 1024, SBR: true, ExtensionRate: 48000},
+		{Object: 2, SampleRate: 22050, ChannelConfig: 1, FrameLen: 1024, SBR: true, PS: true, ExtensionRate: 44100},
+		{Object: 2, SampleRate: 11111, ChannelConfig: 1, FrameLen: 960, SBR: true, PS: true, ExtensionRate: 22222},
 	} {
 		got, err := ParseConfig(c.Append(nil))
-		if err != nil || got.SampleRate != c.SampleRate || got.ChannelConfig != c.ChannelConfig || got.FrameLen != c.FrameLen {
+		if err != nil || got.SampleRate != c.SampleRate || got.ChannelConfig != c.ChannelConfig || got.FrameLen != c.FrameLen ||
+			got.SBR != c.SBR || got.PS != c.PS || got.ExtensionRate != c.ExtensionRate {
 			t.Errorf("%+v became %+v, %v", c, got, err)
 		}
 	}
@@ -226,7 +234,11 @@ func FuzzPacket(f *testing.F) {
 			return
 		}
 		d.Decode(data)
-		if b, err := d.Decode(data); err == nil && b.Len() != d.config.FrameLen {
+		want := d.config.FrameLen
+		if d.config.SBR && d.config.ExtensionRate > d.config.SampleRate {
+			want *= 2
+		}
+		if b, err := d.Decode(data); err == nil && b.Len() != want {
 			t.Fatal(b.Len())
 		}
 	})

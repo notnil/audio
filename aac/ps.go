@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	maxParts  = 91 // subbands, after the lowest ones were split
+	maxParts  = 96 // subbands, after the lowest ones were split: 91, and room for vectors
 	maxBands  = 34 // with parameters of their own
 	psDelay   = 14
 	psHistory = 6 // the filters that split subbands need as many slots on both sides
@@ -31,18 +31,22 @@ type parametric struct {
 
 	fine34 bool // 34 bands instead of 20
 
-	recent [psHistory][2][5]float32 // low subbands of slots before
-	delay  [psDelay][2][maxParts]float32
-	passes [3][5][2][maxParts]float32
-	peak   [maxBands]float32
-	power  [maxBands]float32
-	excess [maxBands]float32
-	mix    [8][maxBands]float32 // the matrix at the end of the last packet, real and imaginary parts
-	phased [2][2][maxBands]int8 // phases of the last two envelopes
-	turned int                  // slots since the start, modulo 60
+	recent  [psHistory][2][5]float32 // low subbands of slots before
+	delay   [psDelay][2][maxParts]float32
+	passes  [3][5][2][maxParts]float32
+	peak    [maxBands]float32
+	power   [maxBands]float32
+	excess  [maxBands]float32
+	mix     [8][maxBands]float32 // the matrix at the end of the last packet, real and imaginary parts
+	phased  [2][2][maxBands]int8 // phases of the last two envelopes
+	turned  int                  // slots since the start, modulo 60
+	turning bool                 // the matrix had phases at the end of the last envelope
 
 	parts [2][maxSlots]part // subbands of both channels
 }
+
+// nearZero is added where silence would lead to numbers so small that processors are slow.
+const nearZero = 1e-20
 
 type part [2][maxParts]float32
 
@@ -502,28 +506,30 @@ func (p *parametric) decorrelate(l *psLayout, s, d *[maxSlots]part, slots int) {
 		in, out := &s[n], &d[n]
 		// Sudden sounds are made weaker.
 		var power [maxBands]float32
-		for k := range l.parts {
-			power[l.bandOf[k]] += float32(in[0][k]*in[0][k]) + float32(in[1][k]*in[1][k])
+		for i := range power {
+			power[i] = nearZero
+		}
+		re, im := in[0][:l.parts], in[1][:l.parts]
+		for k, x := range re {
+			power[l.bandOf[k]] += float32(x*x) + float32(im[k]*im[k])
 		}
 		var gain [maxBands]float32
 		for i := range l.bands {
 			p.peak[i] = max(float32(0.76592833836465*p.peak[i]), power[i])
 			p.power[i] += float32(0.25 * (power[i] - p.power[i]))
-			p.excess[i] += float32(0.25 * (p.peak[i] - power[i] - p.excess[i]))
+			p.excess[i] += float32(0.25 * (p.peak[i] - power[i] - p.excess[i] + nearZero))
 			gain[i] = 1
 			if e := 1.5 * p.excess[i]; e > p.power[i] {
 				gain[i] = p.power[i] / e
 			}
 		}
 
-		two, long, one := &p.delay[psDelay-2], &p.delay[0], &p.delay[psDelay-1]
+		two, long, one := &p.delay[psDelay-2], &p.delay[min(n, psDelay-1)], &p.delay[psDelay-1]
 		if n >= 2 {
 			two = (*[2][maxParts]float32)(&s[n-2])
 		}
 		if n >= psDelay {
 			long = (*[2][maxParts]float32)(&s[n-psDelay])
-		} else {
-			long = &p.delay[n]
 		}
 		if n >= 1 {
 			one = (*[2][maxParts]float32)(&s[n-1])
@@ -531,28 +537,25 @@ func (p *parametric) decorrelate(l *psLayout, s, d *[maxSlots]part, slots int) {
 				two = &p.delay[psDelay-1]
 			}
 		}
-		for k := range l.passed {
-			re := float32(two[0][k]*l.turn[0][k]) - float32(two[1][k]*l.turn[1][k])
-			im := float32(two[0][k]*l.turn[1][k]) + float32(two[1][k]*l.turn[0][k])
-			for m := range p.passes {
-				line := &p.passes[m][(p.turned+n)%(3+m)]
-				a := l.decays[m][k]
-				t0, t1 := l.turns[m][0][k], l.turns[m][1][k]
-				r := float32(line[0][k]*t0) - float32(line[1][k]*t1) - float32(a*re)
-				i := float32(line[0][k]*t1) + float32(line[1][k]*t0) - float32(a*im)
-				line[0][k], line[1][k] = re+float32(a*r), im+float32(a*i)
-				re, im = r, i
-			}
-			g := gain[l.bandOf[k]]
-			out[0][k], out[1][k] = re*g, im*g
+		var gains [maxParts]float32
+		for k := range l.parts {
+			gains[k] = gain[l.bandOf[k]]
 		}
-		for k := l.passed; k < l.parts; k++ {
-			from := long
-			if k >= l.delayed {
-				from = one
+		at := p.turned + n
+		// These are a few more, which come after it anew.
+		scatter(out, two, &[3]*[2][maxParts]float32{&p.passes[0][at%3], &p.passes[1][at%4], &p.passes[2][at%5]}, l, &gains)
+		from, end := long, l.delayed
+		for k := l.passed; k < l.parts; k = end {
+			if k == l.delayed {
+				from, end = one, l.parts
 			}
-			g := gain[l.bandOf[k]]
-			out[0][k], out[1][k] = from[0][k]*g, from[1][k]*g
+			for i := range 2 {
+				x, g := from[i][k:end], gains[k:end]
+				y := out[i][k:end]
+				for j, v := range x {
+					y[j] = v * g[j]
+				}
+			}
 		}
 	}
 	for i := range p.delay {
@@ -594,7 +597,7 @@ func (p *parametric) stereo(l *psLayout, s, d *[maxSlots]part) {
 
 		from, end := p.ends[e], p.ends[e+1]
 		if from >= end {
-			p.mix = to
+			p.mix, p.turning = to, p.phases
 			continue
 		}
 		var h, step [8][maxParts]float32
@@ -608,21 +611,63 @@ func (p *parametric) stereo(l *psLayout, s, d *[maxSlots]part) {
 				}
 			}
 		}
+		complex := p.phases || p.turning
 		for n := from; n < end; n++ {
-			for j := range h {
-				for k := range l.parts {
-					h[j][k] += step[j][k]
-				}
-			}
-			a, b := &s[n], &d[n]
-			for k := range l.parts {
-				ar, ai, br, bi := a[0][k], a[1][k], b[0][k], b[1][k]
-				a[0][k] = float32(h[0][k]*ar) + float32(h[2][k]*br) - float32(h[4][k]*ai) - float32(h[6][k]*bi)
-				a[1][k] = float32(h[0][k]*ai) + float32(h[2][k]*bi) + float32(h[4][k]*ar) + float32(h[6][k]*br)
-				b[0][k] = float32(h[1][k]*ar) + float32(h[3][k]*br) - float32(h[5][k]*ai) - float32(h[7][k]*bi)
-				b[1][k] = float32(h[1][k]*ai) + float32(h[3][k]*bi) + float32(h[5][k]*ar) + float32(h[7][k]*br)
+			if complex {
+				blend(&s[n], &d[n], &h, &step, l.parts)
+			} else {
+				blendReal(&s[n], &d[n], (*[4][maxParts]float32)(h[:4]), (*[4][maxParts]float32)(step[:4]), l.parts)
 			}
 		}
+		p.turning = p.phases
 		p.mix = to
+	}
+}
+
+// scatter sends the signal of two slots before through three allpass filters.
+func scatterGo(out *part, in *[2][maxParts]float32, lines *[3]*[2][maxParts]float32, l *psLayout, gain *[maxParts]float32) {
+	for k := range l.passed {
+		re := float32(in[0][k]*l.turn[0][k]) - float32(in[1][k]*l.turn[1][k]) + nearZero
+		im := float32(in[0][k]*l.turn[1][k]) + float32(in[1][k]*l.turn[0][k])
+		for m, line := range lines {
+			a := l.decays[m][k]
+			t0, t1 := l.turns[m][0][k], l.turns[m][1][k]
+			r := float32(line[0][k]*t0) - float32(line[1][k]*t1) - float32(a*re)
+			i := float32(line[0][k]*t1) + float32(line[1][k]*t0) - float32(a*im)
+			line[0][k], line[1][k] = re+float32(a*r), im+float32(a*i)
+			re, im = r, i
+		}
+		out[0][k], out[1][k] = re*gain[k], im*gain[k]
+	}
+}
+
+// blend multiplies two signals by a matrix that changes.
+func blendGo(a, b *part, h, step *[8][maxParts]float32, n int) {
+	for j := range h {
+		for k := range n {
+			h[j][k] += step[j][k]
+		}
+	}
+	for k := range n {
+		ar, ai, br, bi := a[0][k], a[1][k], b[0][k], b[1][k]
+		a[0][k] = float32(h[0][k]*ar) + float32(h[2][k]*br) - float32(h[4][k]*ai) - float32(h[6][k]*bi)
+		a[1][k] = float32(h[0][k]*ai) + float32(h[2][k]*bi) + float32(h[4][k]*ar) + float32(h[6][k]*br)
+		b[0][k] = float32(h[1][k]*ar) + float32(h[3][k]*br) - float32(h[5][k]*ai) - float32(h[7][k]*bi)
+		b[1][k] = float32(h[1][k]*ai) + float32(h[3][k]*bi) + float32(h[5][k]*ar) + float32(h[7][k]*br)
+	}
+}
+
+func blendRealGo(a, b *part, h, step *[4][maxParts]float32, n int) {
+	for j := range h {
+		for k := range n {
+			h[j][k] += step[j][k]
+		}
+	}
+	for k := range n {
+		ar, ai, br, bi := a[0][k], a[1][k], b[0][k], b[1][k]
+		a[0][k] = float32(h[0][k]*ar) + float32(h[2][k]*br)
+		a[1][k] = float32(h[0][k]*ai) + float32(h[2][k]*bi)
+		b[0][k] = float32(h[1][k]*ar) + float32(h[3][k]*br)
+		b[1][k] = float32(h[1][k]*ai) + float32(h[3][k]*bi)
 	}
 }
