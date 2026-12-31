@@ -31,6 +31,13 @@ func scaleToGo(dst, src []float32, v float32) {
 	}
 }
 
+func addToGo(dst, src []float32) {
+	src = src[:len(dst)]
+	for i := range dst {
+		dst[i] += src[i]
+	}
+}
+
 func scale(x []float32, v float32) { scaleTo(x, x, v) }
 
 func reverseGo(dst, src []float32) {
@@ -52,6 +59,22 @@ func unmixGo(x, y []float32, mid, l, r float32) {
 func turn(x []float32, stride int, c, s float32) {
 	n := len(x)
 	if stride >= n {
+		return
+	}
+	if stride == 1 {
+		a := x[0]
+		for i, b := range x[1:] {
+			x[i] = float32(c*a) - float32(s*b)
+			a = float32(c*b) + float32(s*a)
+		}
+		x[n-1] = a
+		b := x[n-2]
+		for i := n - 3; i >= 0; i-- {
+			a := x[i]
+			x[i+1] = float32(c*b) + float32(s*a)
+			b = float32(c*a) - float32(s*b)
+		}
+		x[0] = b
 		return
 	}
 	for i := 0; i < n-stride; i++ {

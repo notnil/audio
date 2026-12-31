@@ -2,7 +2,10 @@
 
 package opus
 
-import "simd/archsimd"
+import (
+	"simd/archsimd"
+	"unsafe"
+)
 
 var avx2 = archsimd.X86.AVX2()
 
@@ -36,6 +39,18 @@ func scaleTo(dst, src []float32, v float32) {
 		archsimd.ClearAVXUpperBits()
 	}
 	scaleToGo(dst, src, v)
+}
+
+func addTo(dst, src []float32) {
+	src = src[:len(dst)]
+	if avx2 && len(dst) >= 8 {
+		for len(dst) >= 8 && len(src) >= 8 {
+			archsimd.LoadFloat32x8(dst).Add(archsimd.LoadFloat32x8(src)).Store(dst)
+			dst, src = dst[8:], src[8:]
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	addToGo(dst, src)
 }
 
 func reverse(dst, src []float32) {
@@ -81,4 +96,48 @@ func combSteady(dst, src []float32, period int, w *[3]float32) {
 		archsimd.ClearAVXUpperBits()
 	}
 	combSteadyGo(dst, src, period, w, i)
+}
+
+// pairs has the coefficients of phases 0, 4 and 2 for two neighboring samples each.
+var pairs = func() (t [3][4][16]int16) {
+	for i, phase := range []int{0, 4, 2} {
+		a, b := &resampleFilter[2*phase], &resampleFilter[11-2*phase]
+		w := [8]int32{a[0], a[1], a[2], a[3], b[3], b[2], b[1], b[0]}
+		for j := range t[i] {
+			for k := range 8 {
+				t[i][j][2*k], t[i][j][2*k+1] = int16(w[2*j]), int16(w[2*j+1])
+			}
+		}
+	}
+	return t
+}()
+
+// resampleWide does the work of resample for a step of 4, and returns how many samples
+// are done. It makes 24 at once: every third one uses the same coefficients.
+func resampleWide(out []float32, x []int16) int {
+	if !avx2 {
+		return 0
+	}
+	done := 0
+	least, most := archsimd.BroadcastInt32x8(-1<<15), archsimd.BroadcastInt32x8(1<<15-1)
+	one, unit := archsimd.BroadcastInt32x8(1), archsimd.BroadcastFloat32x8(1./32768)
+	var t [3][8]uint32 // floating point, but moved as integers, as the compiler uses SSE for others
+	for at := 0; done+24 <= len(out) && at+24 <= len(x); done, at = done+24, at+16 {
+		for i := range t {
+			w := &pairs[i]
+			p := x[at+i/2:][:23]
+			v := archsimd.LoadInt16x16(p).DotProductPairs(archsimd.LoadInt16x16Array(&w[0]))
+			v = v.Add(archsimd.LoadInt16x16(p[2:]).DotProductPairs(archsimd.LoadInt16x16Array(&w[1])))
+			v = v.Add(archsimd.LoadInt16x16(p[4:]).DotProductPairs(archsimd.LoadInt16x16Array(&w[2])))
+			v = v.Add(archsimd.LoadInt16x16(p[6:]).DotProductPairs(archsimd.LoadInt16x16Array(&w[3])))
+			v = v.ShiftAllRight(14).Add(one).ShiftAllRight(1).Max(least).Min(most)
+			v.ConvertToFloat32().Mul(unit).ToBits().StoreArray(&t[i])
+		}
+		o := (*[24]uint32)(unsafe.Pointer((*[24]float32)(out[done:])))
+		for j := range 8 {
+			o[3*j], o[3*j+1], o[3*j+2] = t[0][j], t[1][j], t[2][j]
+		}
+	}
+	archsimd.ClearAVXUpperBits()
+	return done
 }

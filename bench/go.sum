@@ -14,6 +14,8 @@ github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d h1:IL2tii4jXLdhCeQN69HN
 github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d/go.mod h1:SIpumAnUWSy0q9RzKD3pyH3g1t5vdawUAPcW5tQrUtI=
 github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 h1:h8O1byDZ1uk6RUXMhj1QJU3VXFKXHDZxr4TXRPGeBa8=
 github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985/go.mod h1:uiPmbdUbdt1NkGApKl7htQjZ8S7XaGUAVulJUJ9v6q4=
+github.com/pion/opus v0.2.0 h1:Ngc0H65tJP/ElpQ3XLcEmk08WrtDWqD32/ODGDvkbXg=
+github.com/pion/opus v0.2.0/go.mod h1:shQv7gBOJYCF48/ElT1SH+se7rneJn88n5FVLFhPKqI=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/tphakala/go-aac v0.8.0 h1:LOSbBfc+/zxZpIoH4V7ZGGiNx7oEgpK686Mcg/T/tcc=
@@ -22,11 +24,15 @@ github.com/tphakala/go-audio-resampler v1.9.0 h1:eXgKfECm5pCzZoGKXjRa2PMrP31s9Vt
 github.com/tphakala/go-audio-resampler v1.9.0/go.mod h1:nTtlqspE2grKQB3wA/E5R0BWsEtIJDbRoUxMwBHv7VQ=
 github.com/tphakala/go-flac v1.5.0 h1:73CkUXiCtSaWb7PjeqaFWiJAdk70UCpFoZ6zvBB/bc4=
 github.com/tphakala/go-flac v1.5.0/go.mod h1:B9n3N4Q6yJOXSzVULIbcJC6ZyFYPMCF3x/ruNIZ4QQ0=
+github.com/tphakala/go-opus v1.6.0 h1:vD7lIMKKlDDf23+B9sKI5PifZs1wC/i5U2HdOEH+TNs=
+github.com/tphakala/go-opus v1.6.0/go.mod h1:odp3p9x6V3LcqEnh2ZDyvJAVvY5niKXie2PvQ/UAphM=
 github.com/tphakala/go-wav v1.1.2 h1:1JSWnVH+j/7Y8hIo3ZOmf4jNZtkOGQvjnJfZ5LhxKkA=
 github.com/tphakala/go-wav v1.1.2/go.mod h1:uHyG52/VxaMf7e3AxS/lJ+DDZoADPuIlxsij1iWUi/U=
 github.com/tphakala/simd v1.19.0 h1:6egN8VtW1EWtIM+kmr0OyL3Awh5/RnVmjasq4/18vIw=
 github.com/tphakala/simd v1.19.0/go.mod h1:rqvJBAujzIRVoFc3p7TVE8EBC5HKs4kyCkIBeRxc/90=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+golang.org/x/arch v0.34.0 h1:xrsiAyvqRB0j/NlH5WE9dpMqT8QknaLWhIXLWYCSHa8=
+golang.org/x/arch v0.34.0/go.mod h1:yelN722/RE0EdL5KBgAqvVqP++p/dn8sL4UaLD8n8As=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=

@@ -9,7 +9,7 @@ The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
 of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
-6.1, fdkaac, faac 1.30 and faad. The programs also have to
+6.1, fdkaac, faac 1.30, faad and opus-tools. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -21,6 +21,8 @@ start, and to read and write files.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
+- **Memory for Opus**: tphakala/go-opus makes fewer allocations when it decodes a file, about 20
+  against several hundred.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
   for some rates.
 - **WAV as bytes**: tphakala/go-wav only copies the bytes of the samples. This
@@ -144,6 +146,37 @@ target being reached on easy clips.
 | ffmpeg | 3.69 (67) | 4.03 (98) | 4.16 (129) | 4.44 (193) |
 | faac | 3.72 (72) | 4.10 (108) | 4.17 (138) | 4.34 (199) |
 
+## Opus
+
+Decoding of files that opusenc made, with 64 kbit/s for each channel of music:
+
+| MB/s, 1 CPU | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|
+| **audio** | **303** | **156** | **52** | **52** | **58** | **101** |
+| tphakala | 213 | 93 | 45 | 37 | 38 | 69 |
+| pion | 186 | 71 | 37 | 29 | 39 | 31 |
+| opusdec | 104 | 39 | 25 | 21 | 16 | 16 |
+| ffmpeg | 42 | 25 | 18 | 21 | 11 | 6 |
+
+| MB/s, 4 CPUs | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|
+| **audio** | **305** | **255** | **110** | **91** | **89** | **84** |
+| tphakala | 151 | 102 | 30 | 31 | 39 | 46 |
+| pion | 182 | 93 | 35 | 24 | 31 | 31 |
+| opusdec | 90 | 57 | 22 | 22 | 18 | 11 |
+| ffmpeg | 28 | 27 | 18 | 9 | 9 | 4 |
+
+With 12 kbit/s for each channel, most of which goes through the codec for speech. A packet
+of speech depends on all those before, so this does not use several CPUs:
+
+| MB/s, 1 CPU | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|
+| **audio** | **362** | **127** | **70** | **69** | **75** | **148** |
+| tphakala | 191 | 92 | 31 | 44 | 34 | 80 |
+| pion | 144 | 49 | 28 | 29 | 32 | 59 |
+| opusdec | 105 | 54 | 21 | 27 | 26 | 17 |
+| ffmpeg | 50 | 42 | 24 | 25 | 16 | 5 |
+
 ## Resampling
 
 Speed is how many seconds of stereo are converted in a second of one CPU. The error is
@@ -188,7 +221,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run 'flac|aac' DIR >/tmp/4.json
+/tmp/bench -cpu 4 -run 'flac|aac|opus' DIR >/tmp/4.json
 python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
 python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```

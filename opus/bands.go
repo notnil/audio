@@ -42,6 +42,7 @@ func pulses(d *rangeDecoder, x []float32, k int) float32 {
 	i := d.uniform(ways(n, k) + ways(n, k+1))
 	square := int32(0)
 	at := 0
+many:
 	for ; n > 2; n-- {
 		var v int32
 		if k >= n {
@@ -73,12 +74,16 @@ func pulses(d *rangeDecoder, x []float32, k int) float32 {
 			}
 		} else {
 			// Many numbers for each pulse.
-			p, q := pyramid[k&15][n], pyramid[(k+1)&15][n]
-			if p <= i && i < q {
+			few, more := &pyramid[k&15], &pyramid[(k+1)&15]
+			p, q := few[n], more[n]
+			for i-p < q-p {
 				x[at] = 0
 				at++
 				i -= p
-				continue
+				if n--; n == 2 {
+					break many
+				}
+				p, q = few[n], more[n]
 			}
 			negative := i >= q
 			if negative {

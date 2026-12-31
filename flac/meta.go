@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/notnil/audio"
+	"github.com/notnil/audio/internal/tags"
 )
 
 // Types of metadata blocks.
@@ -91,66 +92,6 @@ func parseSeekTable(b []byte) []seekPoint {
 	return points
 }
 
-// parseComment adds the tags of a Vorbis comment, whose numbers are little
-// endian.
-func parseComment(m *audio.Metadata, b []byte) {
-	next := func() (string, bool) {
-		if len(b) < 4 {
-			return "", false
-		}
-		n := binary.LittleEndian.Uint32(b)
-		if uint64(n) > uint64(len(b)-4) {
-			return "", false
-		}
-		s := string(b[4 : 4+n])
-		b = b[4+n:]
-		return s, true
-	}
-	if _, ok := next(); !ok || len(b) < 4 { // the name of the encoder
-		return
-	}
-	b = b[4:] // the number of tags is not needed
-	for {
-		s, ok := next()
-		if !ok {
-			return
-		}
-		if name, value, ok := strings.Cut(s, "="); ok {
-			m.Tags = append(m.Tags, audio.Tag{Name: strings.ToUpper(name), Value: value})
-		}
-	}
-}
-
-func parsePicture(b []byte) (p audio.Picture, ok bool) {
-	number := func() int {
-		if len(b) < 4 {
-			ok = false
-			return 0
-		}
-		v := binary.BigEndian.Uint32(b)
-		b = b[4:]
-		return int(v & (1<<31 - 1))
-	}
-	data := func() []byte {
-		n := number()
-		if n > len(b) {
-			ok = false
-			return nil
-		}
-		d := b[:n]
-		b = b[n:]
-		return d
-	}
-	ok = true
-	p.Type = number()
-	p.MIME = string(data())
-	p.Description = string(data())
-	p.Width, p.Height, p.Depth = number(), number(), number()
-	number() // colors in the palette
-	p.Data = data()
-	return p, ok
-}
-
 // layoutTag names the speakers in files where they are not the usual ones.
 const layoutTag = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK"
 
@@ -168,57 +109,20 @@ func appendBlockHeader(b []byte, kind, size int) []byte {
 	return append(b, byte(kind), byte(size>>16), byte(size>>8), byte(size))
 }
 
-func appendComment(b []byte, tags []audio.Tag) []byte {
-	const vendor = "github.com/notnil/audio"
-	size := 8 + len(vendor)
-	n := 0
-	for _, t := range tags {
-		if s := 5 + len(t.Name) + len(t.Value); size+s <= maxBlockSize && validName(t.Name) {
-			size += s
-			n++
-		}
-	}
-	le := binary.LittleEndian
-	b = appendBlockHeader(b, blockComment, size)
-	b = le.AppendUint32(b, uint32(len(vendor)))
-	b = append(b, vendor...)
-	b = le.AppendUint32(b, uint32(n))
-	left := maxBlockSize - 8 - len(vendor)
-	for _, t := range tags {
-		if s := 5 + len(t.Name) + len(t.Value); s <= left && validName(t.Name) {
-			left -= s
-			b = le.AppendUint32(b, uint32(s-4))
-			b = append(append(append(b, t.Name...), '='), t.Value...)
-		}
-	}
+func appendComment(b []byte, list []audio.Tag) []byte {
+	at := len(b)
+	b = appendBlockHeader(b, blockComment, 0)
+	b = tags.Append(b, list, maxBlockSize)
+	appendBlockHeader(b[:at], blockComment, len(b)-at-4)
 	return b
 }
 
-func validName(s string) bool {
-	for _, c := range []byte(s) {
-		if c < 0x20 || c > 0x7d || c == '=' {
-			return false
-		}
-	}
-	return s != ""
-}
-
 func appendPicture(b []byte, p *audio.Picture) []byte {
-	size := 32 + len(p.MIME) + len(p.Description) + len(p.Data)
+	size := tags.PictureSize(p)
 	if size > maxBlockSize {
 		return b
 	}
-	be := binary.BigEndian
-	b = appendBlockHeader(b, blockPicture, size)
-	b = be.AppendUint32(b, uint32(p.Type))
-	b = be.AppendUint32(b, uint32(len(p.MIME)))
-	b = append(b, p.MIME...)
-	b = be.AppendUint32(b, uint32(len(p.Description)))
-	b = append(b, p.Description...)
-	for _, v := range []int{p.Width, p.Height, p.Depth, 0, len(p.Data)} {
-		b = be.AppendUint32(b, uint32(v))
-	}
-	return append(b, p.Data...)
+	return tags.AppendPicture(appendBlockHeader(b, blockPicture, size), p)
 }
 
 // readMetadata reads all blocks in front of the first frame.
@@ -252,9 +156,9 @@ func (d *Reader) readMetadata() error {
 			case blockSeekTable:
 				d.points = parseSeekTable(b)
 			case blockComment:
-				parseComment(&d.meta, b)
+				tags.Parse(&d.meta, b)
 			case blockPicture:
-				if p, ok := parsePicture(b); ok {
+				if p, ok := tags.ParsePicture(b); ok {
 					d.meta.Pictures = append(d.meta.Pictures, p)
 				}
 			}

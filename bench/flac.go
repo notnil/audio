@@ -107,6 +107,7 @@ func benchFLAC(name, path string, data []byte) {
 
 	benchFLACEncode(name, path, raw, src)
 	benchAAC(name, path, src)
+	benchOpus(name, path, src)
 }
 
 // command measures a program. It may only use the first CPU if the others here do.

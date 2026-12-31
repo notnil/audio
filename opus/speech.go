@@ -486,6 +486,20 @@ func speak(out []int16, x []int32, state *[maxOrder + maxSpeech/4]int32, p []int
 	for i, v := range p {
 		w[maxOrder-1-i] = int64(v)
 	}
+	if len(p) == maxOrder {
+		for i, u := range x[:len(out)] {
+			h := (*[maxOrder]int32)(state[i:])
+			sum := int32(maxOrder >> 1)
+			for j := 0; j < maxOrder; j += 4 {
+				sum += int32(int64(h[j])*w[j]>>16) + int32(int64(h[j+1])*w[j+1]>>16) +
+					int32(int64(h[j+2])*w[j+2]>>16) + int32(int64(h[j+3])*w[j+3]>>16)
+			}
+			v := addSat(u, shiftSat(sum, 4))
+			state[maxOrder+i] = v
+			out[i] = int16(clamp16(round(mulWW(v, gain), 8)))
+		}
+		return
+	}
 	for i := range out {
 		h := state[i:][:maxOrder]
 		sum := int32(len(p) >> 1)

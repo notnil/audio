@@ -249,7 +249,7 @@ type resampler struct {
 }
 
 func (r *resampler) init(rate int) {
-	*r = resampler{rate: rate, delay: map[int]int{8: 0, 12: 4, 16: 7}[rate]}
+	*r = resampler{rate: rate, delay: [...]int{8: 0, 12: 4, 16: 7}[rate]}
 }
 
 func (r *resampler) run(out []float32, in []int16) {
@@ -261,8 +261,19 @@ func (r *resampler) run(out []float32, in []int16) {
 	r.double(double[2*r.delay:], in[:keep])
 	copy(r.before[:], in[keep:])
 	copy(r.last[:], double[2*len(in)-8:])
-	// Each output is step/6 after the one before.
-	step := map[int]int{8: 2, 12: 3, 16: 4}[r.rate]
+	switch r.rate {
+	case 16:
+		done := resampleWide(out, x[:])
+		resample(out[done:], x[done/3*2:], 4)
+	case 12:
+		resample(out, x[:], 3)
+	default:
+		resample(out, x[:], 2)
+	}
+}
+
+// resample sets each output to what is step/6 samples after the one before.
+func resample(out []float32, x []int16, step int) {
 	at, phase := 0, 0
 	for i := range out {
 		p := x[at:][:8]

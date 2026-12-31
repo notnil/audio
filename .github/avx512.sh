@@ -6,7 +6,7 @@ set -e
 export GOEXPERIMENT=simd GOARCH=amd64
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-for pkg in . pcm wav flac resample; do
+for pkg in . pcm wav flac aac opus resample; do
 	go test -c -o "$dir/test" "./$pkg"
 	go tool objdump -s 'notnil/audio' "$dir/test"
 done | awk '/^TEXT/ { fn = $2 }

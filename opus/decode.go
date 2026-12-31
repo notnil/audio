@@ -74,18 +74,27 @@ func (d *Decoder) Decode(p []byte) (*audio.Buffer, error) {
 	if n == 0 {
 		return nil, errDamaged
 	}
+	d.out.Reset(d.format, n)
+	if err := d.decode(p, n, d.out.Float); err != nil {
+		return nil, err
+	}
+	return &d.out, nil
+}
+
+// decode decodes a packet of n samples.
+func (d *Decoder) decode(p []byte, n int, out [][]float32) error {
 	// Look at all streams before the state of any changes.
 	for i, s := range d.streams {
 		rest, err := s.packet.parse(p, i < len(d.streams)-1)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if s.packet.size*len(s.packet.frames) != n {
-			return nil, errDamaged
+			return errDamaged
 		}
 		p = rest
 	}
-	return d.run(n, func(s *stream, out [][]float32) error { return s.decode(out) })
+	return d.run(n, out, (*stream).decode)
 }
 
 // Conceal makes up n samples, a multiple of 120, for packets that were lost. If the
@@ -106,23 +115,25 @@ func (d *Decoder) Conceal(n int, next []byte) (*audio.Buffer, error) {
 		}
 		next = rest
 	}
-	return d.run(n, func(s *stream, out [][]float32) error {
+	d.out.Reset(d.format, n)
+	d.run(n, d.out.Float, func(s *stream, out [][]float32) error {
 		s.conceal(out, n, known)
 		return nil
 	})
+	return &d.out, nil
 }
 
 const maxGap = 60 * Rate
 
-func (d *Decoder) run(n int, decode func(s *stream, out [][]float32) error) (*audio.Buffer, error) {
-	d.out.Reset(d.format, n)
+// run lets each stream make n samples and puts them where they belong.
+func (d *Decoder) run(n int, dst [][]float32, decode func(s *stream, out [][]float32) error) error {
 	var failed error
 	k := 0
 	for _, s := range d.streams {
-		var out [2][]float32
+		out := &s.out
 		for i := range s.channels {
 			if t := d.targets[k+i]; len(t) > 0 {
-				out[i] = d.out.Float[t[0]]
+				out[i] = dst[t[0]][:n]
 				continue
 			}
 			if len(d.spare) < 2*n {
@@ -139,28 +150,27 @@ func (d *Decoder) run(n int, decode func(s *stream, out [][]float32) error) (*au
 			}
 			if t := d.targets[k+i]; len(t) > 1 {
 				for _, j := range t[1:] {
-					copy(d.out.Float[j], out[i])
+					copy(dst[j], out[i])
 				}
 			}
 		}
 		k += s.channels
 	}
 	for _, i := range d.silent {
-		clear(d.out.Float[i])
+		clear(dst[i][:n])
 	}
-	if failed != nil {
-		return nil, failed
-	}
-	return &d.out, nil
+	return failed
 }
 
 // stream decodes one stream with one or two channels.
 type stream struct {
 	channels int // of the output
 	packet   packet
+	reader   rangeDecoder
 	speech   *speechDecoder
 	music    *celtDecoder
 
+	out      [2][]float32
 	last     packet // without its frames
 	mode     int    // of the last frame
 	switched bool   // the last frame ended with a frame of the transform codec
@@ -181,6 +191,9 @@ func (s *stream) reset() {
 }
 
 func from(out [][]float32, at int) [][]float32 {
+	if at == 0 {
+		return out
+	}
 	if len(out) == 1 {
 		return [][]float32{out[0][at:]}
 	}
@@ -271,7 +284,7 @@ func (s *stream) run(out [][]float32, data []byte, n, mode int, copied bool) err
 		s.gap(fading, min(halfway, n))
 	}
 	if data != nil {
-		d = new(rangeDecoder)
+		d = &s.reader
 		d.init(data)
 	}
 
@@ -418,4 +431,63 @@ func fade(dst, a, b []float32) {
 		w := window[i] * window[i]
 		dst[i] = float32(w*b[i]) + float32((1-w)*a[i])
 	}
+}
+
+// snapshot is the state of a stream after a frame of the transform codec.
+type snapshot struct {
+	ok       bool
+	switched bool
+	celt     celtState
+	mem      [2][history + shortBlock/2]float32
+}
+
+func (s *stream) save(t *snapshot) {
+	m := s.music
+	t.ok = s.mode == modeMusic && m.kind == frameNormal
+	t.switched = s.switched
+	t.celt = m.celtState
+	// A loss sets these before it uses them.
+	t.celt.background = [2][bandCount]float32{} // see record
+	t.celt.period, t.celt.decay, t.celt.predictor = 0, [2]float32{}, [2][predictorOrder]float32{}
+	for i := range s.channels {
+		copy(t.mem[i][:], m.mem[i][m.at-history:])
+	}
+}
+
+// same reports if two streams go on in the same way, down to the last bit.
+func (t *snapshot) same(o *snapshot) bool {
+	if !t.ok || !o.ok || t.switched != o.switched || t.celt != o.celt {
+		return false
+	}
+	for j := range t.mem {
+		for i, v := range &t.mem[j] {
+			if math.Float32bits(v) != math.Float32bits(o.mem[j][i]) {
+				return false
+			}
+		}
+	}
+	for i, v := range t.celt.low {
+		if math.Float32bits(v) != math.Float32bits(o.celt.low[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// plain reports if all frames of a packet are normal ones of the transform codec.
+func (d *Decoder) plain(b []byte) bool {
+	var p packet
+	for i := range d.streams {
+		rest, err := p.parse(b, i < len(d.streams)-1)
+		if err != nil || p.mode != modeMusic {
+			return false
+		}
+		for _, f := range p.frames {
+			if len(f) <= 1 {
+				return false
+			}
+		}
+		b = rest
+	}
+	return true
 }

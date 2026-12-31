@@ -49,22 +49,14 @@ const (
 	framePeriodic
 )
 
-// celtDecoder decodes the frames of the transform codec, and the upper bands of frames
-// that share the work with the speech codec.
-type celtDecoder struct {
-	channels int // of the output
-	coded    int // channels of the stream
-	start    int
-	end      int
-
+// celtState is what a frame needs from those before, besides the samples.
+type celtState struct {
 	seed       uint32
 	energy     [2][bandCount]float32 // logarithms of base 2
 	energy1    [2][bandCount]float32 // of the frame before
 	energy2    [2][bandCount]float32
 	background [2][bandCount]float32
 
-	mem [2][]float32
-	at  int // where the next frame starts in mem
 	low [2]float32
 
 	filter, filterBefore pitchFilter
@@ -77,6 +69,22 @@ type celtDecoder struct {
 	period    int
 	decay     [2]float32
 	predictor [2][predictorOrder]float32
+}
+
+// celtDecoder decodes the frames of the transform codec, and the upper bands of frames
+// that share the work with the speech codec.
+type celtDecoder struct {
+	channels int // of the output
+	coded    int // channels of the stream
+	start    int
+	end      int
+
+	celtState
+	mem [2][]float32
+	at  int // where the next frame starts in mem
+
+	recording bool
+	rises     []float32 // what each frame added to background, if recording
 
 	shapes shapes
 	x      [2][maxFrame]float32
@@ -98,7 +106,7 @@ func newCELT(channels int) *celtDecoder {
 const silent = -28 // energy
 
 func (c *celtDecoder) reset() {
-	c.seed = 0
+	c.seed, c.recording = 0, false
 	c.energy, c.background = [2][bandCount]float32{}, [2][bandCount]float32{}
 	for i := range 2 {
 		for j := range bandCount {
@@ -111,6 +119,30 @@ func (c *celtDecoder) reset() {
 	c.filter, c.filterBefore = pitchFilter{}, pitchFilter{}
 	c.lost, c.concealed, c.kind, c.noPitch, c.unfold = 0, 0, frameNone, true, false
 	c.period, c.decay, c.predictor = 0, [2]float32{}, [2][predictorOrder]float32{}
+}
+
+// record starts to track how the background changes, without knowing what it is. It is the
+// only part of the state that remembers more than a second.
+func (c *celtDecoder) record() {
+	c.recording, c.rises = true, c.rises[:0]
+	for j := range c.background {
+		for i := range c.background[j] {
+			c.background[j][i] = float32(math.Inf(1))
+		}
+	}
+}
+
+// settle ends that, given what the background was at the start.
+func (c *celtDecoder) settle(background *[2][bandCount]float32) {
+	for j := range c.background {
+		for i, v := range background[j] {
+			for _, rise := range c.rises {
+				v += rise
+			}
+			c.background[j][i] = min(v, c.background[j][i])
+		}
+	}
+	c.recording = false
 }
 
 // advance makes room for a frame and returns where it starts in mem.
@@ -239,6 +271,9 @@ func (c *celtDecoder) decode(out [][]float32, n int, data []byte, d *rangeDecode
 		c.energy[1] = c.energy[0]
 	}
 	rise := float32(min(160, c.lost+1<<uint(size))) * 0.001
+	if c.recording {
+		c.rises = append(c.rises, rise)
+	}
 	for j := range 2 {
 		if f.transient {
 			for i := range c.energy1[j] {
@@ -366,7 +401,7 @@ func (c *celtDecoder) fillBlocks(f *celtFrame) {
 	for i := f.start; i < f.end; i++ {
 		width := int(bandEdges[i+1] - bandEdges[i])
 		depth := (1 + f.pulses[i]) / width >> uint(f.size)
-		limit := 0.5 * float32(math.Exp2(-0.125*float64(depth)))
+		limit := 0.5 * exp2(-0.125*float32(depth))
 		norm := 1 / root(float32(width<<uint(f.size)))
 		for j := range f.channels {
 			e1, e2 := c.energy1[j][i], c.energy2[j][i]
@@ -374,7 +409,7 @@ func (c *celtDecoder) fillBlocks(f *celtFrame) {
 				e1, e2 = max(e1, c.energy1[1][i]), max(e2, c.energy2[1][i])
 			}
 			change := max(0, c.energy[j][i]-min(e1, e2))
-			r := 2 * float32(math.Exp2(-float64(change)))
+			r := 2 * exp2(-change)
 			if f.size == 3 {
 				r *= 1.41421356
 			}
@@ -414,8 +449,8 @@ func (c *celtDecoder) synthesize(f *celtFrame, at int, silence bool) {
 		clear(freq[int(bandEdges[f.end])<<uint(f.size):])
 		for i := f.start; i < f.end; i++ {
 			lo, hi := int(bandEdges[i])<<uint(f.size), int(bandEdges[i+1])<<uint(f.size)
-			gain := math.Exp2(float64(min(32, c.energy[j][i]+energyMeans[i])))
-			scaleTo(freq[lo:hi], c.x[j][lo:hi], -float32(gain)) // the transform turns the sign
+			gain := exp2(min(32, c.energy[j][i]+energyMeans[i]))
+			scaleTo(freq[lo:hi], c.x[j][lo:hi], -gain) // the transform turns the sign
 		}
 	}
 	if f.channels == 2 && c.channels == 1 {
@@ -532,25 +567,61 @@ func combSteadyGo(dst, src []float32, period int, w *[3]float32, i int) {
 
 // finish undoes the emphasis of high frequencies.
 func (c *celtDecoder) finish(out [][]float32, at, n int, add bool) {
+	var dst [2][]float32
 	for j := range c.channels {
-		src, dst := c.mem[j][at:at+n], out[j][:n]
+		dst[j] = out[j][:n]
 		if add {
-			tmp := c.tmp[:n]
-			c.low[j] = lower(tmp, src, c.low[j])
-			for i, v := range tmp {
-				dst[i] += v
-			}
-		} else {
-			c.low[j] = lower(dst, src, c.low[j])
+			dst[j] = c.tmp[j*n:][:n]
+		}
+	}
+	if c.channels == 1 {
+		lower(dst[0], c.mem[0][at:], &c.low)
+	} else {
+		lowerPair(dst[0], dst[1], c.mem[0][at:], c.mem[1][at:], &c.low)
+	}
+	if add {
+		for j := range c.channels {
+			addTo(out[j][:n], dst[j])
 		}
 	}
 }
 
-func lower(dst, src []float32, m float32) float32 {
+const (
+	emphasis = 0.85000610
+	tiny     = 1e-30 // keeps silence from becoming denormal numbers, which are slow
+)
+
+func lower(dst, src []float32, low *[2]float32) {
+	m := low[0]
+	src = src[:len(dst)]
 	for i, v := range src {
-		v += m
-		m = float32(0.85000610 * v)
+		v = v + tiny + m
+		m = float32(emphasis * v)
 		dst[i] = v * (1. / 32768)
 	}
-	return m
+	low[0] = m
+}
+
+// lowerPair does both channels at once, since each value has to wait for the one before.
+func lowerPair(dst0, dst1, src0, src1 []float32, low *[2]float32) {
+	n := len(dst0)
+	dst1, src0, src1 = dst1[:n], src0[:n], src1[:n]
+	m0, m1 := low[0], low[1]
+	for i := range dst0 {
+		v0, v1 := src0[i]+tiny+m0, src1[i]+tiny+m1
+		m0, m1 = float32(emphasis*v0), float32(emphasis*v1)
+		dst0[i], dst1[i] = v0*(1./32768), v1*(1./32768)
+	}
+	low[0], low[1] = m0, m1
+}
+
+// exp2 returns 2 to the power of x, the same on all processors.
+func exp2(x float32) float32 {
+	k := math.Floor(float64(x) + 0.5)
+	f := float64((float64(x) - k) * math.Ln2)
+	v := 1. / 40320
+	for _, w := range [...]float64{1. / 5040, 1. / 720, 1. / 120, 1. / 24, 1. / 6, 1. / 2, 1, 1} {
+		v = float64(v*f) + w
+	}
+	return float32(v * math.Float64frombits(uint64(1023+int64(max(-1000, k)))<<52))
 }

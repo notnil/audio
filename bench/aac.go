@@ -63,6 +63,9 @@ func benchAAC(name, path string, src *audio.Buffer) {
 
 	// All decoders read what the FDK encoder makes.
 	file, err := os.ReadFile(out)
+	if os.IsNotExist(err) {
+		return // with -run
+	}
 	if err != nil {
 		log.Fatal(err)
 	}

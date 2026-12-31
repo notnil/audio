@@ -11,11 +11,12 @@ standard library.
 | `audio` | samples, channel layouts, conversion between integers and floats, dither, mixing to other layouts | |
 | `aac` | reads and writes AAC-LC: packets for MP4 and Matroska files, and ADTS files; up to 8 channels, 7 to 96 kHz | HE-AAC (only its AAC-LC core is decoded), Main, LTP and SSR profiles, coupling channels, LATM |
 | `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5 | FLAC in Ogg; cue sheets are skipped |
+| `opus` | reads Opus: packets for MP4, Matroska and WebM files, and Ogg files with tags, pictures and seeking; up to 255 channels, concealment of lost packets | writing (planned) |
 | `wav` | reads and writes WAV, RF64 and BW64: 8 to 32 bits, 32 and 64-bit floats, A-law and mu-law, tags | ADPCM and other compressed samples |
 | `pcm` | samples as bytes, for sound devices and other packages | |
 | `resample` | changes the sample rate | |
 
-Opus, MP3 and Vorbis are planned.
+An Opus encoder, MP3 and Vorbis are planned.
 
 ## Install
 
@@ -93,6 +94,19 @@ packets, err := enc.Encode(b)
 
 The first `aac.Delay` samples come before the sound.
 
+## Opus packets
+
+`opus.NewDecoder` takes the header from a container, which `opus.ParseConfig` and
+`opus.ParseMP4Config` read. When packets are lost, `Conceal` makes up what is missing:
+
+```go
+b, err := dec.Conceal(960, next) // 20 ms; next is the packet behind the gap, or nil
+```
+
+`opus.Reader` decodes music on several goroutines, although each packet depends on those
+before: after a second, a decoder that started later has the same state. The reader checks
+that this is so, down to the last bit, and else decodes in order.
+
 ## Speed
 
 On CD audio, one CPU:
@@ -110,6 +124,9 @@ AAC decoding on one CPU is about three times as fast as in tphakala/go-aac. The 
 is about 1.5 times as fast as that of go-aac. In a model of hearing it has the best score
 of five encoders from 64 to 128 kbit/s for stereo, but not at 192 kbit/s.
 
+Opus decoding on one CPU is 1.2 to 2.2 times as fast as in tphakala/go-opus, and more than twice
+as fast as `opusdec` in C.
+
 All of these also use several CPUs, which makes them about twice as fast on four. Others win in
 some places, such as FLAC with six channels and resampling at the highest quality:
 [BENCHMARKS.md](BENCHMARKS.md) has all of it.
@@ -122,13 +139,16 @@ some places, such as FLAC with six channels and resampling at the highest qualit
 - The reference decoder accepts what the FLAC encoder writes at all efforts.
 - AAC decodes to the same samples as in FFmpeg, up to rounding, for files from three
   encoders, and FFmpeg does so for files from this one.
+- For 40 kinds of Opus streams, the decoder is in the same state as libopus after each packet.
+  Speech is the same bit by bit, and music up to rounding. This holds for lost packets too.
 - Decoding A-law and mu-law gives the same samples as FFmpeg.
 - Output does not depend on vector instructions or the number of goroutines.
-- The decoders and encoders of FLAC and AAC, and the WAV reader, are fuzzed.
+- The decoders and encoders of FLAC and AAC, the Opus decoder and the WAV reader are fuzzed.
 
 To run the official files, set `FLAC_TEST_FILES` to a clone of their repository.
 
 ## License
 
-Apache 2.0; see [LICENSE](LICENSE). AAC is covered by patents in some countries, and this
+Apache 2.0; see [LICENSE](LICENSE). The tables of `opus` come from libopus, under
+its [BSD license](opus/LICENSE). AAC is covered by patents in some countries, and this
 license does not include any rights to them.

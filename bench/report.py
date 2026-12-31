@@ -56,7 +56,7 @@ The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
 of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
-6.1, fdkaac, faac 1.30 and faad. The programs also have to
+6.1, fdkaac, faac 1.30, faad and opus-tools. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -68,6 +68,8 @@ start, and to read and write files.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
+- **Memory for Opus**: tphakala/go-opus makes fewer allocations when it decodes a file, about 20
+  against several hundred.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
   for some rates.
 - **WAV as bytes**: tphakala/go-wav only copies the bytes of the samples. This
@@ -121,6 +123,17 @@ for impl in dict.fromkeys(r["Name"] for r in found):
         cells.append(f'{statistics.mean(r["Quality"] for r in part):.2f} ({statistics.mean(r["Rate"] for r in part) / 1000:.0f})')
     lines.append([label(impl)] + cells)
 table([""] + targets, lines)
+print("""## Opus
+
+Decoding of files that opusenc made, with 64 kbit/s for each channel of music:
+""")
+some = sorted({r["File"] for r in rows if r["Kind"] == "opus decode music"})
+speeds("opus decode music", 1, some)
+speeds("opus decode music", 4, some)
+print("""With 12 kbit/s for each channel, most of which goes through the codec for speech. A packet
+of speech depends on all those before, so this does not use several CPUs:
+""")
+speeds("opus decode speech", 1, some)
 print("""## Resampling
 
 Speed is how many seconds of stereo are converted in a second of one CPU. The error is
@@ -150,7 +163,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run 'flac|aac' DIR >/tmp/4.json
+/tmp/bench -cpu 4 -run 'flac|aac|opus' DIR >/tmp/4.json
 python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
 python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```""")

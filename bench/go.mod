@@ -8,9 +8,11 @@ require (
 	github.com/go-audio/wav v1.1.0
 	github.com/mewkiz/flac v1.0.14
 	github.com/notnil/audio v0.0.0-00010101000000-000000000000
+	github.com/pion/opus v0.2.0
 	github.com/tphakala/go-aac v0.8.0
 	github.com/tphakala/go-audio-resampler v1.9.0
 	github.com/tphakala/go-flac v1.5.0
+	github.com/tphakala/go-opus v1.6.0
 	github.com/tphakala/go-wav v1.1.2
 )
 
