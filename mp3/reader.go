@@ -258,7 +258,10 @@ func (d *Reader) sizeOf(h *header) int {
 		return h.size
 	}
 	if d.free > 0 && h.same(&d.last) {
-		return d.free + h.size
+		if size := d.free + h.size; size >= h.bodyAt() {
+			return size
+		}
+		return 0 // too small for the header and its checksum
 	}
 	const most = 8192
 	d.fill(most + 2*headerSize)

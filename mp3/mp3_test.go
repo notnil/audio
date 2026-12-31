@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -448,5 +449,28 @@ func BenchmarkDecode(b *testing.B) {
 			}
 			b.SetBytes(int64(n))
 		})
+	}
+}
+
+// TestTiny reads frames without a bitrate that are smaller than their headers.
+func TestTiny(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 200000 {
+		var file []byte
+		for len(file) < 14 {
+			// Layers 1 to 3, with and without a checksum, padding and one more byte.
+			file = append(file, 0xff, 0xfa|byte(rng.IntN(6)), byte(rng.IntN(2)*2), 0xc0)
+			file = append(file, make([]byte, rng.IntN(3))...)
+			file = file[:len(file)-rng.IntN(2)]
+		}
+		r, err := NewReader(bytes.NewReader(file))
+		if err != nil {
+			continue
+		}
+		for range 50 {
+			if _, err := r.Next(); err == io.EOF {
+				break
+			}
+		}
 	}
 }
