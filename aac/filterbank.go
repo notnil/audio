@@ -97,11 +97,11 @@ func (f *filterbank) synthesize(out, spec []float32, sequence, shape byte, t *ta
 		}
 		flat := (n - len(slope)) / 2
 		copy(out, samples[:flat])
-		overlap(out[flat:n-flat], samples[flat:], y[half+flat:], slope)
+		dct.Overlap(out[flat:n-flat], samples[flat:], y[half+flat:], slope)
 		for i := range flat {
 			out[n-1-i] = -y[half+i]
 		}
-		mirror(samples, y[:half])
+		dct.Mirror(samples, y[:half])
 		return
 	}
 	s := n / 8
@@ -117,31 +117,9 @@ func (f *filterbank) synthesize(out, spec []float32, sequence, shape byte, t *ta
 		if i == 0 {
 			slope = f.shortWindow[before]
 		}
-		overlap(long[flat+i*s:][:s], last, b[s/2:], slope)
-		mirror(last, b[:s/2])
+		dct.Overlap(long[flat+i*s:][:s], last, b[s/2:], slope)
+		dct.Mirror(last, b[:s/2])
 	}
 	copy(out, long[:n])
 	copy(samples[:flat], long[n:])
-}
-
-// overlapGo joins the mirrored halves of two blocks where one fades into the other.
-// Out and w have twice the length of the others.
-func overlapGo(out, a, b, w []float32, from int) {
-	n := len(w) / 2
-	a, b = a[:n], b[:n]
-	out, w = out[:2*n], w[:2*n]
-	for i := from; i < n; i++ {
-		j := 2*n - 1 - i
-		out[i] = float32(a[i]*w[j]) + float32(b[i]*w[i])
-		out[j] = float32(a[i]*w[i]) - float32(b[i]*w[j])
-	}
-}
-
-// mirrorGo sets dst to src backward with the opposite sign.
-func mirrorGo(dst, src []float32, from int) {
-	n := len(dst)
-	src = src[:n]
-	for i := from; i < n; i++ {
-		dst[i] = -src[n-1-i]
-	}
 }

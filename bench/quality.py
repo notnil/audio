@@ -1,10 +1,10 @@
-"""Compares how AAC, Opus and MP3 encoders sound, as far as the model of ViSQOL can tell:
+"""Compares how AAC, Opus, MP3 and Vorbis encoders sound, as far as the model of ViSQOL can tell:
 
-    python3 quality.py BENCH FILES DIR [aac] [opus] [mp3] > QUALITY.json
+    python3 quality.py BENCH FILES DIR [aac] [opus] [mp3] [vorbis] > QUALITY.json
 
 BENCH is the benchmark program, FILES a clone of
 github.com/ietf-wg-cellar/flac-test-files, and DIR a place for the clips. It needs
-ffmpeg, fdkaac, faac, opusenc, lame and pip install visqol-python.
+ffmpeg, fdkaac, faac, opusenc, lame, oggenc and pip install visqol-python.
 """
 import glob
 import json
@@ -18,11 +18,14 @@ import wave
 from concurrent.futures import ProcessPoolExecutor
 
 BENCH, FILES, DIR = sys.argv[1:4]
-KINDS = sys.argv[4:] or ["aac", "opus", "mp3"]
+KINDS = sys.argv[4:] or ["aac", "opus", "mp3", "vorbis"]
 CLIPS = {"02": 0, "04": 0, "11": 0, "24": 12, "26": 6, "29": 0, "46": 0, "53": 30, "55": 8, "57": 0}
 SPEECH = "The quick brown fox jumps over the lazy dog. She sells sea shells by the sea shore, and the shells she sells are sea shells for sure."
-ENCODERS = {"aac": ["audio", "tphakala", "fdkaac", "ffmpeg", "faac"], "opus": ["audio", "tphakala", "opusenc"], "mp3": ["audio", "audio constant", "tphakala", "lame", "lame abr"]}
-RATES = {"aac": [64000, 96000, 128000, 192000], "opus": [32000, 48000, 64000, 96000, 128000], "mp3": [64000, 96000, 128000, 192000]}
+ENCODERS = {"aac": ["audio", "tphakala", "fdkaac", "ffmpeg", "faac"], "opus": ["audio", "tphakala", "opusenc"], "mp3": ["audio", "audio constant", "tphakala", "lame", "lame abr"], "vorbis": ["audio", "gen2brain", "oggenc"]}
+RATES = {"aac": [64000, 96000, 128000, 192000], "opus": [32000, 48000, 64000, 96000, 128000], "mp3": [64000, 96000, 128000, 192000], "vorbis": [64000, 96000, 128000, 192000]}
+
+# The other Vorbis encoders choose a quality for a rate, and need less for these clips.
+REACHED = {64000: 60000, 96000: 87000, 128000: 113000, 192000: 163000}
 
 
 def run(*args):
@@ -65,12 +68,16 @@ def measure(job):
     kind, encoder, rate, clip = job
     out = f"{DIR}/{encoder} {rate} {os.path.basename(clip)}.{kind}"
     k = str(rate // 1000)
-    if encoder in ("audio", "audio constant", "tphakala"):
+    if kind == "vorbis" and encoder == "audio":
+        rate = REACHED[rate]
+    if encoder in ("audio", "audio constant", "tphakala", "gen2brain"):
         run(BENCH, "-encode", encoder, "-rate", str(rate), clip, out)
     elif encoder == "fdkaac":
         run("fdkaac", "-S", "-f", "2", "-b", str(rate), "-o", out, clip)
     elif encoder == "opusenc":
         run("opusenc", "--quiet", "--bitrate", k, clip, out)
+    elif encoder == "oggenc":
+        run("oggenc", "-Q", "-b", k, "-o", out, clip)
     elif encoder == "lame":
         run("lame", "--quiet", "-b", k, clip, out)
     elif encoder == "lame abr":

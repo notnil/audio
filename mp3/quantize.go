@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/notnil/audio/internal/quant"
+	"github.com/notnil/audio/internal/rate"
 )
 
 // Steps are numbered by the gain that a decoder has for them: the one of the granule, less what
@@ -56,7 +57,7 @@ const hole = 12
 var typical = [16]float32{0, 0.1, 0.3, 0.7, 1.24, 1.72, 2.2, 2.7, 3.28, 3.9, 4.5, 5.07, 5.65, 6.18, 6.65, 7.2}
 
 // guess adds up about how many bits the bands need for each weight of the rate control.
-func (l *lineup) guess(curve *[curvePoints]float32) {
+func (l *lineup) guess(curve *rate.Curve) {
 	n := l.layout.starts[l.bands]
 	quant.Prepare(l.power[:n], l.root[:n], l.x[:n])
 	for b := range l.bands {
@@ -81,16 +82,16 @@ func (l *lineup) guess(curve *[curvePoints]float32) {
 			}
 			i := min(int(at), len(typical)-2)
 			bits := width * (typical[i] + (at-float32(i))*(typical[i+1]-typical[i]))
-			if w := curveWeight(k); w*l.en[b]/l.thr[b]*hole > bits+width/1.39 {
+			if w := rate.Weight(k); w*l.en[b]/l.thr[b]*hole > bits+width/1.39 {
 				curve[k] += bits
 			}
 		}
 	}
 }
 
-var logWeights = func() (t [curvePoints]float64) {
+var logWeights = func() (t [rate.Points]float64) {
 	for i := range t {
-		t[i] = math.Log2(float64(curveWeight(i)))
+		t[i] = math.Log2(float64(rate.Weight(i)))
 	}
 	return t
 }()

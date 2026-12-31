@@ -13,11 +13,10 @@ standard library.
 | `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5 | FLAC in Ogg; cue sheets are skipped |
 | `mp3` | reads and writes MP3: files with tags, seeking and exact lengths, and single frames; average or constant bitrates, 8 to 48 kHz; also reads layers 1 and 2 (`.mp2`) | layers 1 and 2 when writing; intensity stereo when writing |
 | `opus` | reads and writes Opus: packets for MP4, Matroska and WebM files, and Ogg files with tags, pictures and seeking; speech and music, up to 8 channels (reading: 255), lost packets | deep PLC and other extensions with neural networks, ambisonics |
+| `vorbis` | reads and writes Vorbis: Ogg files with tags, pictures and seeking, and packets for WebM and Matroska files; any sample rate and up to 255 channels | |
 | `wav` | reads and writes WAV, RF64 and BW64: 8 to 32 bits, 32 and 64-bit floats, A-law and mu-law, tags | ADPCM and other compressed samples |
 | `pcm` | samples as bytes, for sound devices and other packages | |
 | `resample` | changes the sample rate | |
-
-Vorbis is planned.
 
 ## Install
 
@@ -136,6 +135,24 @@ b, err := dec.Conceal(960, next) // 20 ms; next is the packet behind the gap, or
 before: after a second, a decoder that started later has the same state. The reader checks
 that this is so, down to the last bit, and else decodes in order.
 
+## Vorbis
+
+`vorbis.NewWriter` makes Ogg files with an average bitrate. For WebM and Matroska files,
+`vorbis.NewEncoder` returns packets, and `Config().Append` makes the private data of the track:
+
+```go
+enc, err := vorbis.NewEncoder(b.Format, &vorbis.Options{Bitrate: 128000})
+if err != nil {
+	return err
+}
+config := enc.Config()
+packets, err := enc.Encode(b)
+```
+
+Packets have different lengths, which `Config.Samples` returns. To decode them, give the private
+data to `vorbis.ParseConfig` and the result to `vorbis.NewDecoder`. `vorbis.Reader` also reads files
+with several streams behind each other, as radio stations send them.
+
 ## Speed
 
 On CD audio, one CPU:
@@ -161,6 +178,10 @@ Opus decoding on one CPU is 1.2 to 2.2 times as fast as in tphakala/go-opus, and
 as fast as `opusdec` in C. The encoder is a little faster than `opusenc` in C, with the same
 scores for quality. For music, that of go-opus is faster on one CPU, by 10 to 25% for stereo.
 
+Vorbis decoding on one CPU is 2 to 3 times as fast as in gen2brain/vorbis, the fastest rival in Go,
+and 2.5 times as fast as `oggdec` in C, or more. The encoder is about 3 times as fast as that of
+gen2brain/vorbis and twice as fast as `oggenc`, with better scores from 64 to 192 kbit/s.
+
 All of these also use several CPUs, which makes them about twice as fast on four. Others win in
 some places, such as FLAC with six channels and resampling at the highest quality:
 [BENCHMARKS.md](BENCHMARKS.md) has all of it.
@@ -180,9 +201,12 @@ some places, such as FLAC with six channels and resampling at the highest qualit
 - After each packet, the Opus encoder is in the same state as the decoder, for all lengths of
   packets, codecs and bandwidths. `opusdec` and FFmpeg play its files, which sound the same as
   with the decoder here.
+- Vorbis decodes to the samples of libvorbis, up to rounding, also for made-up streams that use
+  parts of the format that no encoder does. `oggdec` and FFmpeg play the files of the encoder here
+  and get the same samples as the decoder here.
 - Decoding A-law and mu-law gives the same samples as FFmpeg.
 - Output does not depend on vector instructions or the number of goroutines.
-- The decoders and encoders of FLAC, AAC, MP3 and Opus and the WAV reader are fuzzed.
+- The decoders and encoders of FLAC, AAC, MP3, Opus and Vorbis and the WAV reader are fuzzed.
 
 To run the official files, set `FLAC_TEST_FILES` to a clone of their repository, and
 `MP3_TEST_FILES` to the directory `vectors` of [minimp3](https://github.com/lieff/minimp3).

@@ -109,6 +109,7 @@ func benchFLAC(name, path string, data []byte) {
 	benchAAC(name, path, src)
 	benchOpus(name, path, src)
 	benchMP3(name, path, src)
+	benchVorbis(name, path, src)
 }
 
 // command measures a program. It may only use the first CPU if the others here do.

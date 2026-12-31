@@ -9,7 +9,7 @@ The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
 of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
-6.1, fdkaac, faac 1.30, faad, opus-tools, LAME 3.100 and mpg123. The programs also have to
+6.1, fdkaac, faac 1.30, faad, opus-tools, LAME 3.100, mpg123 and vorbis-tools. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -260,6 +260,52 @@ Quality for the same clips as for AAC, and the real rates:
 | tphakala | 3.99 (38) | 4.05 (54) | 4.22 (70) | 4.42 (102) | 4.51 (136) |
 | opusenc | 3.93 (35) | 4.07 (52) | 4.17 (70) | 4.40 (102) | 4.51 (135) |
 
+## Vorbis
+
+Decoding of files that oggenc made, with 64 kbit/s for each channel. The packages for Go return
+floats. jfreymuth/oggvorbis cannot read the file with 5.1 channels:
+
+| MB/s, 1 CPU | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|
+| **audio** | **646** | **251** | **224** | **220** | **558** |
+| gen2brain | 200 | 114 | 104 | 107 | 188 |
+| ffmpeg | 61 | 34 | 37 | 20 | 9 |
+| oggdec | 115 | 86 | 83 | 72 | 80 |
+| jfreymuth |  | 65 | 61 | 62 | 81 |
+
+| MB/s, 4 CPUs | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|
+| **audio** | **804** | **437** | **414** | **343** | **546** |
+| gen2brain | 169 | 110 | 94 | 102 | 181 |
+| ffmpeg | 45 | 19 | 23 | 14 | 7 |
+| oggdec | 112 | 79 | 83 | 76 | 97 |
+| jfreymuth |  | 62 | 61 | 61 | 82 |
+
+Encoding at the same rate:
+
+| MB/s, 1 CPU | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|
+| **audio** | **89** | **30** | **30** | **29** | **76** |
+| oggenc | 28 | 16 | 15 | 15 | 18 |
+| gen2brain |  | 10 | 10 | 9 | 16 |
+
+| MB/s, 4 CPUs | 5.1 channels | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|
+| **audio** | **147** | **57** | **42** | **63** | **100** |
+| oggenc | 28 | 14 | 15 | 15 | 19 |
+| gen2brain |  | 10 | 9 | 9 | 15 |
+
+Quality for the same clips as for AAC, and the real rates with the headers, which count for clips
+of 6 seconds. The other encoders choose a quality for a rate and use less than that here, so this
+encoder was asked for the rates that they reach. It was tuned with these clips too, and ViSQOL
+listens in mono, so it does not judge the stereo image:
+
+|  | 64 kbit/s | 96 kbit/s | 128 kbit/s | 192 kbit/s |
+|---|---:|---:|---:|---:|
+| **audio** | 4.09 (64) | 4.30 (91) | 4.48 (117) | 4.66 (166) |
+| gen2brain | 4.05 (60) | 4.20 (87) | 4.38 (113) | 4.58 (163) |
+| oggenc | 4.05 (57) | 4.14 (82) | 4.33 (107) | 4.58 (157) |
+
 ## Resampling
 
 Speed is how many seconds of stereo are converted in a second of one CPU. The error is
@@ -304,7 +350,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run 'flac|aac|mp3|opus' DIR >/tmp/4.json
+/tmp/bench -cpu 4 -run 'flac|aac|mp3|opus|vorbis' DIR >/tmp/4.json
 python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
 python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```

@@ -2,6 +2,8 @@ package aac
 
 import (
 	"math"
+
+	"github.com/notnil/audio/internal/dct"
 )
 
 // spectrumOf makes the spectrum of a block of 2048 samples. Its values are those
@@ -9,6 +11,7 @@ import (
 func (f *filterbank) spectrumOf(spec, x []float32, sequence byte, before, shape byte, w *work) {
 	n := f.long.Size()
 	half := n / 2
+	const scale = 2 * 32768
 	spec, x = spec[:n], x[:2*n]
 	if sequence != eightShort {
 		left, right := f.longWindow[before], f.longWindow[shape]
@@ -19,7 +22,7 @@ func (f *filterbank) spectrumOf(spec, x []float32, sequence byte, before, shape 
 			left = f.shortWindow[before]
 		}
 		y := w.spec[:n]
-		fold(y, x, left, right)
+		dct.Fold(y, x, left, right, scale)
 		f.long.Transform(spec, y, w.tmp[:])
 		return
 	}
@@ -30,40 +33,8 @@ func (f *filterbank) spectrumOf(spec, x []float32, sequence byte, before, shape 
 			left = f.shortWindow[before]
 		}
 		y := w.spec[:s]
-		fold(y, x[half-s/2+i*s:][:2*s], left, f.shortWindow[shape])
+		dct.Fold(y, x[half-s/2+i*s:][:2*s], left, f.shortWindow[shape], scale)
 		f.short.Transform(spec[i*s:][:s], y, w.tmp[:])
-	}
-}
-
-// fold applies the window to a block and lays its outer quarters over the inner
-// ones. The slopes can be shorter than half of the block.
-func fold(y, x, left, right []float32) {
-	n := len(y)
-	half := n / 2
-	x = x[:2*n]
-	const scale = 2 * 32768
-	flat := (n - len(left)) / 2
-	for i := range half {
-		j := n - 1 - i
-		var v float32
-		if i < flat {
-			v = -x[j]
-		} else {
-			v = float32(x[i]*left[i-flat]) - float32(x[j]*left[len(left)-1-(i-flat)])
-		}
-		y[half+i] = v * scale
-	}
-	x = x[n:]
-	flat = (n - len(right)) / 2
-	for i := range half {
-		j := n - 1 - i
-		var v float32
-		if i < flat {
-			v = -x[i]
-		} else {
-			v = -float32(x[i]*right[len(right)-1-(i-flat)]) - float32(x[j]*right[i-flat])
-		}
-		y[half-1-i] = v * scale
 	}
 }
 

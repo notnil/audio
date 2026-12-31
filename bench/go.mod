@@ -5,8 +5,10 @@ go 1.27.0
 replace github.com/notnil/audio => ../
 
 require (
+	github.com/gen2brain/vorbis v0.1.0
 	github.com/go-audio/wav v1.1.0
 	github.com/hajimehoshi/go-mp3 v0.3.4
+	github.com/jfreymuth/oggvorbis v1.0.6
 	github.com/mewkiz/flac v1.0.14
 	github.com/notnil/audio v0.0.0-00010101000000-000000000000
 	github.com/pion/opus v0.2.0

@@ -56,7 +56,7 @@ The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
 of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
-6.1, fdkaac, faac 1.30, faad, opus-tools, LAME 3.100 and mpg123. The programs also have to
+6.1, fdkaac, faac 1.30, faad, opus-tools, LAME 3.100, mpg123 and vorbis-tools. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -168,6 +168,23 @@ print("Encoding of the mono file as speech with 12 kbit/s:\n")
 speeds("opus encode speech", 1, ["Mono"])
 print("Quality for the same clips as for AAC, and the real rates:\n")
 scores("opus quality")
+print("""## Vorbis
+
+Decoding of files that oggenc made, with 64 kbit/s for each channel. The packages for Go return
+floats. jfreymuth/oggvorbis cannot read the file with 5.1 channels:
+""")
+some = sorted({r["File"] for r in rows if r["Kind"] == "vorbis decode"})
+speeds("vorbis decode", 1, some)
+speeds("vorbis decode", 4, some)
+print("Encoding at the same rate:\n")
+speeds("vorbis encode", 1, some)
+speeds("vorbis encode", 4, some)
+print("""Quality for the same clips as for AAC, and the real rates with the headers, which count for clips
+of 6 seconds. The other encoders choose a quality for a rate and use less than that here, so this
+encoder was asked for the rates that they reach. It was tuned with these clips too, and ViSQOL
+listens in mono, so it does not judge the stereo image:
+""")
+scores("vorbis quality")
 print("""## Resampling
 
 Speed is how many seconds of stereo are converted in a second of one CPU. The error is
@@ -197,7 +214,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run 'flac|aac|mp3|opus' DIR >/tmp/4.json
+/tmp/bench -cpu 4 -run 'flac|aac|mp3|opus|vorbis' DIR >/tmp/4.json
 python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
 python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```""")

@@ -38,6 +38,8 @@ func encodeFile(impl, in, out string, rate int) error {
 	raw := pcm.Append(nil, src, pcm.S16LE)
 	if strings.HasSuffix(out, ".opus") {
 		err = makeOpus(impl, &b, src, raw, rate, false)
+	} else if strings.HasSuffix(out, ".vorbis") {
+		err = encodeVorbis(impl, &b, src, rate)
 	} else if strings.HasSuffix(out, ".mp3") {
 		err = encodeMP3(strings.TrimSuffix(impl, " constant"), &b, src, rate, strings.HasSuffix(impl, " constant"))
 	} else {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/notnil/audio"
 	"github.com/notnil/audio/internal/par"
+	"github.com/notnil/audio/internal/rate"
 )
 
 // Options changes how audio is encoded.
@@ -77,7 +78,7 @@ type encFrame struct {
 	choices [2][2]choices
 	results [2][2]result
 	share   [2]int
-	curve   [curvePoints]float32
+	curve   rate.Curve
 	weight  float32
 	size    float32 // that the frame should have
 	data    bitWriter
@@ -251,7 +252,7 @@ func (e *Encoder) ready() [][]byte {
 	n := (len(e.pcm[0]) - ahead) / size
 	done := 0
 	for done < n {
-		k := min(n-done, together(e.number))
+		k := min(n-done, rate.Together(e.number))
 		e.batch(done*size, k)
 		done += k
 	}
@@ -280,7 +281,7 @@ func (e *Encoder) batch(at, n int) {
 	}
 	for c := range channels {
 		if len(e.rows[c]) == 0 {
-			e.rows[c] = make([][32]float32, 18*(2*lag+1))
+			e.rows[c] = make([][32]float32, 18*(2*rate.Lag+1))
 		}
 	}
 	all := n*granules + 1
@@ -346,7 +347,7 @@ func (e *Encoder) kind(at int) int {
 }
 
 func (e *Encoder) analyze(f *encFrame, at int, w *encWork) {
-	f.curve = [curvePoints]float32{}
+	f.curve = rate.Curve{}
 	granules, channels := e.header.granules(), e.header.channels
 	set := &layouts()[3*e.header.version+e.header.rate]
 	var apart, joined float64
@@ -459,9 +460,9 @@ func (e *Encoder) write(f *encFrame, m *searcher) {
 		case bits > most:
 			high = f.weight
 			f.weight *= 0.8 * most / bits
-		case bits < least && f.weight < heaviest:
+		case bits < least && f.weight < rate.Heaviest:
 			low = f.weight
-			f.weight = min(f.weight*1.25*least/max(bits, least/8), heaviest)
+			f.weight = min(f.weight*1.25*least/max(bits, least/8), rate.Heaviest)
 		default:
 			try = 7
 		}
