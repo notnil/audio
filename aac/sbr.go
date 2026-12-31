@@ -84,6 +84,16 @@ type sbrWork struct {
 
 var bankPlans = sync.OnceValue(func() [2]*dct.Eight { return [2]*dct.Eight{dct.NewEight(32), dct.NewEight(64)} })
 
+// wideTwiddles are those of the analysis, eight copies of each.
+var wideTwiddles = func() (t [2][256]float32) {
+	for i := range t {
+		for k := range t[i] {
+			t[i][k] = twiddles[0][i][k/8]
+		}
+	}
+	return
+}()
+
 // twiddles for the subbands of the analysis and of the synthesis with half the rate.
 var bankTwiddles = sync.OnceValue(func() (t [2][2][32]float32) {
 	for k := range 32 {
@@ -269,14 +279,15 @@ func (c *replica) analyze(core []float32, kx int, w *sbrWork) {
 		foldIn(x, y, r)
 		bankPlans()[0].Transform(w.d[:256], x, w.tmp[:])
 		bankPlans()[0].Transform(x, y, w.tmp[:])
-		turnIn(w.a[:256], w.a[256:512], w.d[:256], x, &twiddles[0])
-		dct.Rows(w.rows[:], w.a[:], 64)
-		for i := range n {
-			dst := &c.low[history+l+i]
-			copy(dst[0][:kx], w.rows[64*i:])
-			copy(dst[1][:kx], w.rows[64*i+32:])
-			clear(dst[0][kx:])
-			clear(dst[1][kx:])
+		turnIn(w.a[:256], w.a[256:512], w.d[:256], x, &wideTwiddles)
+		// With less than eight slots, this fills some behind the last one that nothing reads.
+		low := c.low[history+l:][:8]
+		dct.Rows(unsafe.Slice(&low[0][0][0], 8*64), w.a[:512], 64)
+		if kx < 32 {
+			for i := range low {
+				clear(low[i][0][kx:])
+				clear(low[i][1][kx:])
+			}
 		}
 	}
 }
@@ -339,9 +350,9 @@ func foldInGo(x, y, r []float32) {
 }
 
 // turnIn multiplies c + i·s by constants, where every second one of s has the wrong sign.
-func turnInGo(re, im, c, s []float32, t *[2][32]float32) {
+func turnInGo(re, im, c, s []float32, t *[2][256]float32) {
 	for k := range 32 {
-		t0, t1 := t[0][k], t[1][k]
+		t0, t1 := t[0][8*k], t[1][8*k]
 		if k&1 != 0 {
 			for j := 8 * k; j < 8*k+8; j++ {
 				re[j] = float32(c[j]*t0) + float32(s[j]*t1)

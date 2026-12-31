@@ -161,6 +161,7 @@ func (d *Decoder) Decode(packet []byte) (*audio.Buffer, error) {
 	}
 	d.out.Reset(d.format, d.config.FrameLen)
 	if err := d.block(d.out.Float); err != nil {
+		clear(d.tails) // the next packet should not depend on those before this one
 		return nil, err
 	}
 	return &d.out, nil

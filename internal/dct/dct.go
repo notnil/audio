@@ -22,6 +22,7 @@ type pass struct {
 
 	roots   []float32 // for each group, those of the outputs behind the first one
 	columns []float32 // the same for the first pass, with those of a kind together
+	wide    []float32 // the same with eight copies of each, for the other passes
 }
 
 // New prepares transforms of a size, which must be twice a product of 2, 3 and 5.
@@ -51,6 +52,7 @@ func New(size int) *Plan {
 				t.roots = append(t.roots, float32(c), float32(s))
 			}
 		}
+		t.wide = widen(t.roots)
 		if stride == 1 {
 			for i := range 2 * (radix - 1) {
 				for g := range t.groups {
@@ -62,6 +64,15 @@ func New(size int) *Plan {
 		left, stride = t.groups, stride*radix
 	}
 	return p
+}
+
+// widen repeats each value eight times. Vectors are loaded faster than they are made of one value.
+func widen(x []float32) []float32 {
+	y := make([]float32, 8*len(x))
+	for i := range y {
+		y[i] = x[i/8]
+	}
+	return y
 }
 
 // Size returns the number of values that the transform takes and gives.

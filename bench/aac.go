@@ -107,22 +107,19 @@ func benchAAC(name, path string, src *audio.Buffer) {
 
 // decodeAAC compares the decoders with an ADTS file.
 func decodeAAC(kind, name, path string, raw int, file []byte) {
-	var buf []byte
 	measure(kind, "audio", name, raw, func() (int, error) {
 		r, err := aac.NewReader(readSeeker{bytes.NewReader(file)})
 		if err != nil {
 			return 0, err
 		}
 		for {
-			b, err := r.Next()
+			// It gives floats, as gen2brain does.
+			_, err := r.Next()
 			if err == io.EOF {
 				return len(file), nil
 			}
 			if err != nil {
 				return 0, err
-			}
-			if kind == "aac decode" { // floats are enough for the others, as from gen2brain
-				buf = pcm.Append(buf[:0], b, pcm.S16LE)
 			}
 		}
 	})

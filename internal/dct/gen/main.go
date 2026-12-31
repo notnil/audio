@@ -279,9 +279,9 @@ func vector(radix int, consts map[string]float64, code string) {
 	body(false)
 	p("for g := 1; g < m; g++ {")
 	p("pdr, pdi = unsafe.Add(pdr, %d*to), unsafe.Add(pdi, %d*to)", radix-1, radix-1)
-	p("w := (*[%d]float32)(t.roots[g*%d:])", 2*(radix-1), 2*(radix-1))
+	p("w := (*[%d]float32)(t.wide[g*%d:])", 16*(radix-1), 16*(radix-1))
 	for k := 1; k < radix; k++ {
-		p("wr%d, wi%d := archsimd.BroadcastFloat32x8(w[%d]), archsimd.BroadcastFloat32x8(w[%d])", k, k, 2*k-2, 2*k-1)
+		p("wr%d, wi%d := archsimd.LoadFloat32x8(w[%d:%d]), archsimd.LoadFloat32x8(w[%d:%d])", k, k, 16*k-16, 16*k-8, 16*k-8, 16*k)
 	}
 	body(true)
 	p("}\narchsimd.ClearAVXUpperBits()\n}")

@@ -112,19 +112,20 @@ func foldIn(x, y, r []float32) {
 	archsimd.ClearAVXUpperBits()
 }
 
-func turnIn(re, im, c, s []float32, t *[2][32]float32) {
+func turnIn(re, im, c, s []float32, t *[2][256]float32) {
 	if !avx2 {
 		turnInGo(re, im, c, s, t)
 		return
 	}
+	pt := unsafe.Pointer(t)
 	pr, pi, pc, ps := unsafe.Pointer(&re[:256][0]), unsafe.Pointer(&im[:256][0]), unsafe.Pointer(&c[:256][0]), unsafe.Pointer(&s[:256][0])
 	for k := 0; k < 32; k += 2 {
 		c, s := load8(pc, 8*k), load8(ps, 8*k)
-		t0, t1 := archsimd.BroadcastFloat32x8(t[0][k]), archsimd.BroadcastFloat32x8(t[1][k])
+		t0, t1 := load8(pt, 8*k), load8(pt, 8*k+256)
 		store8(c.Mul(t0).Sub(s.Mul(t1)), pr, 8*k)
 		store8(c.Mul(t1).Add(s.Mul(t0)), pi, 8*k)
 		c, s = load8(pc, 8*k+8), load8(ps, 8*k+8)
-		t0, t1 = archsimd.BroadcastFloat32x8(t[0][k+1]), archsimd.BroadcastFloat32x8(t[1][k+1])
+		t0, t1 = load8(pt, 8*k+8), load8(pt, 8*k+264)
 		store8(c.Mul(t0).Add(s.Mul(t1)), pr, 8*k+8)
 		store8(c.Mul(t1).Sub(s.Mul(t0)), pi, 8*k+8)
 	}

@@ -330,7 +330,7 @@ func (c *choices) search(m *searcher, l *lineup, version int, weight float32) (p
 	}
 	first := max(0, min(high, 255)-spanGains+1) // the smallest gain of the granule
 	base := first - deepest                     // the gain of index 0
-	from := deepLower // the gains of windows are not for long blocks
+	from := deepLower                           // the gains of windows are not for long blocks
 	if short {
 		from = 0
 	}
