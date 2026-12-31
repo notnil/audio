@@ -240,17 +240,27 @@ func (c *celtDecoder) findPeriod() int {
 		shortest = 100
 		n        = history / 2
 	)
-	// Work at half the rate, on a signal whose spectrum is flat.
 	var x [n]float32
 	for j := range c.channels {
-		m := c.mem[j][c.at-history : c.at]
-		x[0] += 0.25*m[1] + 0.5*m[0]
-		for i := 1; i < n; i++ {
-			x[i] += 0.25*m[2*i-1] + 0.25*m[2*i+1] + 0.5*m[2*i]
-		}
+		halve(x[:], c.mem[j][c.at-history:c.at])
 	}
+	flatten(x[:])
+	return longest - searchPeriod(x[longest/2:], x[:], history-longest, longest-shortest)
+}
+
+// halve adds x at half its rate to dst.
+func halve(dst, x []float32) {
+	dst[0] += float32(0.25*x[1]) + float32(0.5*x[0])
+	for i := 1; i < len(dst); i++ {
+		v := x[2*i-1:][:3]
+		dst[i] += float32(0.25*v[0]) + float32(0.25*v[2]) + float32(0.5*v[1])
+	}
+}
+
+// flatten makes the spectrum of x flat.
+func flatten(x []float32) {
 	var ac [5]float32
-	correlate(ac[:], x[:], false)
+	correlate(ac[:], x, false)
 	ac[0] *= 1.0001
 	for i := 1; i < len(ac); i++ {
 		v := 0.008 * float32(i)
@@ -274,22 +284,20 @@ func (c *celtDecoder) findPeriod() int {
 		last[0] = v
 		x[i] = sum
 	}
-	return longest - searchPeriod(x[longest/2:], x[:], history-longest, longest-shortest)
 }
 
 // searchPeriod finds where x, of n/2 values, is most like y, among most/2 places.
 func searchPeriod(x, y []float32, n, most int) int {
-	quarter := func(s []float32) []float32 {
-		t := make([]float32, len(s)/2)
-		for i := range t {
-			t[i] = s[2*i]
-		}
-		return t
+	var xs, ys, matches [512]float32
+	x4, y4, match := xs[:n/4], ys[:(n+most)/4], matches[:most/2]
+	for i := range x4 {
+		x4[i] = x[2*i]
 	}
-	x4, y4 := quarter(x[:n/2]), quarter(y[:(n+most)/2])
-	match := make([]float32, most/2)
+	for i := range y4 {
+		y4[i] = y[2*i]
+	}
 	for i := range most / 4 {
-		match[i] = dot(x4[:n/4], y4[i:])
+		match[i] = dot(x4, y4[i:])
 	}
 	a, b := bestPeriods(match[:most/4], y4, n/4)
 	for i := range match {

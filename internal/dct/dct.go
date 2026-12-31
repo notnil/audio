@@ -83,6 +83,21 @@ func (p *Plan) Transform(dst, src, tmp []float32) {
 	p.after(dst, ar, ai)
 }
 
+// Fourier returns the Fourier transform of size/2 complex numbers, in a part of tmp, which
+// needs twice the size.
+func (p *Plan) Fourier(re, im, tmp []float32) (outRe, outIm []float32) {
+	n := p.size / 2
+	tmp = tmp[:4*n]
+	ar, ai, br, bi := tmp[:n], tmp[n:2*n], tmp[2*n:3*n], tmp[3*n:]
+	copy(ar, re[:n])
+	copy(ai, im[:n])
+	for i := range p.passes {
+		p.passes[i].run(br, bi, ar, ai)
+		ar, ai, br, bi = br, bi, ar, ai
+	}
+	return ar, ai
+}
+
 func (t *pass) runGo(dr, di, sr, si []float32) {
 	switch t.radix {
 	case 2:

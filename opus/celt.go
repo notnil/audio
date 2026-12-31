@@ -14,6 +14,12 @@ const (
 
 var plans = [4]*dct.Plan{dct.New(shortBlock), dct.New(2 * shortBlock), dct.New(4 * shortBlock), dct.New(8 * shortBlock)}
 
+var (
+	threeModel  = [3]uint8{2, 1, 0}
+	spreadModel = [4]uint8{25, 23, 2, 0}
+	trimModel   = [11]uint8{126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0}
+)
+
 // celtFrame has what a frame says beside its coefficients.
 type celtFrame struct {
 	size       int // of the frame: shortBlock<<size
@@ -31,6 +37,7 @@ type celtFrame struct {
 	dual       bool
 	balance    int
 	total      int // bits in 1/8
+	wish       wishes
 
 	masks [2][bandCount]uint8 // the short blocks that are not empty
 }
@@ -178,7 +185,7 @@ func (c *celtDecoder) decode(out [][]float32, n int, data []byte, d *rangeDecode
 		d.init(data)
 	}
 	f := &celtFrame{size: size, start: c.start, end: c.end, channels: c.coded}
-	c.shapes.d = d
+	c.shapes.d, c.shapes.c = d, &d.coder
 
 	if c.coded == 1 {
 		for i := range c.energy[0] {
@@ -197,7 +204,7 @@ func (c *celtDecoder) decode(out [][]float32, n int, data []byte, d *rangeDecode
 		filter.period = 16<<octave + int(d.bits(4+int(octave))) - 1
 		filter.gain = 0.09375 * float32(d.bits(3)+1)
 		if d.tell()+2 <= all {
-			filter.taps = d.symbol([]uint8{2, 1, 0}, 2)
+			filter.taps = d.symbol(threeModel[:], 2)
 		}
 	}
 	if size > 0 && d.tell()+3 <= all {
@@ -211,7 +218,7 @@ func (c *celtDecoder) decode(out [][]float32, n int, data []byte, d *rangeDecode
 	f.readResolution(d, all)
 	f.spread = spreadNormal
 	if d.tell()+4 <= all {
-		f.spread = d.symbol([]uint8{25, 23, 2, 0}, 5)
+		f.spread = d.symbol(spreadModel[:], 5)
 	}
 	reserved := f.allocate(d, all)
 	for i := f.start; i < f.end; i++ {
@@ -223,7 +230,7 @@ func (c *celtDecoder) decode(out [][]float32, n int, data []byte, d *rangeDecode
 	}
 	f.total = all<<3 - reserved
 	c.shapes.seed = c.seed
-	c.shapes.decodeShapes(f, &c.x)
+	c.shapes.run(f, &c.x)
 	c.seed = c.shapes.seed
 	fillIn := reserved > 0 && d.bits(1) != 0
 	left := all - d.tell()
@@ -326,13 +333,20 @@ func (c *celtDecoder) guessEnergy(f *celtFrame) {
 	}
 }
 
+// How much of the energies before in time and frequency predicts one.
+var (
+	timeWeights = [4]float32{29440. / 32768, 26112. / 32768, 21248. / 32768, 16384. / 32768}
+	bandWeights = [4]float32{30147. / 32768, 22282. / 32768, 12124. / 32768, 6554. / 32768}
+)
+
+const aloneWeight = 4915. / 32768
+
 // coarse reads the energies in steps of 6 dB.
 func (c *celtDecoder) coarse(d *rangeDecoder, f *celtFrame, alone bool, all int) {
 	model := &energyModel[f.size][0]
-	time := [4]float32{29440. / 32768, 26112. / 32768, 21248. / 32768, 16384. / 32768}[f.size]
-	band := [4]float32{30147. / 32768, 22282. / 32768, 12124. / 32768, 6554. / 32768}[f.size]
+	time, band := timeWeights[f.size], bandWeights[f.size]
 	if alone {
-		model, time, band = &energyModel[f.size][1], 0, 4915./32768
+		model, time, band = &energyModel[f.size][1], 0, aloneWeight
 	}
 	var before [2]float32
 	for i := f.start; i < f.end; i++ {
@@ -343,7 +357,7 @@ func (c *celtDecoder) coarse(d *rangeDecoder, f *celtFrame, alone bool, all int)
 				k := 2 * min(i, 20)
 				v = d.laplace(uint32(model[k])<<7, int32(model[k+1])<<6)
 			case left >= 2:
-				k := int32(d.symbol([]uint8{2, 1, 0}, 2))
+				k := int32(d.symbol(threeModel[:], 2))
 				v = k>>1 ^ -(k & 1)
 			case left >= 1:
 				if !d.flag(1) {

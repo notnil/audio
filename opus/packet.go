@@ -64,7 +64,10 @@ func PacketSamples(p []byte) int {
 	return n
 }
 
-const maxPacket = 5760 // samples, 120 ms
+const (
+	maxPacket = 5760 // samples, 120 ms
+	maxBytes  = 1275 // of a frame
+)
 
 func readSize(b []byte) (int, []byte, bool) {
 	if len(b) >= 1 && b[0] < 252 {
@@ -162,7 +165,7 @@ func (p *packet) parse(b []byte, delimited bool) (rest []byte, err error) {
 		}
 		sum = last * (count - 1)
 	}
-	if last < 0 || last > 1275 || sum+last > len(body) {
+	if last < 0 || last > maxBytes || sum+last > len(body) {
 		return nil, errDamaged
 	}
 	for _, n := range sizes[:count] {

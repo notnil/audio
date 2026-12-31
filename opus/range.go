@@ -2,25 +2,36 @@ package opus
 
 import "math/bits"
 
+// coder is the part of a range coder that is the same on both sides.
+type coder struct {
+	size uint32 // of the range
+	used int    // bits in all, but for those that the range has room for
+}
+
+// tell returns the number of bits used so far, rounded up.
+func (c *coder) tell() int { return c.used - bits.Len32(c.size) }
+
+// tellFine is tell in units of 1/8 bit.
+func (c *coder) tellFine() int { return tellFine(c.used, c.size) }
+
 // rangeDecoder reads the symbols of a frame. Those with a probability come from its
 // start, plain bits from its end.
 type rangeDecoder struct {
+	coder
 	data []byte
 	off  int // of the next byte at the start
 	back int // bytes used at the end
 
-	size  uint32 // of the range
 	value uint32 // the distance from the top of the range
 	last  uint32 // the byte that has a bit left
 
 	window uint64 // plain bits
 	count  int    // of them
-	used   int    // bits in all, but for those that the range has room for
 	bad    bool
 }
 
 func (d *rangeDecoder) init(data []byte) {
-	*d = rangeDecoder{data: data, size: 1 << 7, used: 9}
+	*d = rangeDecoder{data: data, coder: coder{size: 1 << 7, used: 9}}
 	d.last = d.next()
 	d.value = d.size - 1 - d.last>>1
 	d.fill()
@@ -44,13 +55,7 @@ func (d *rangeDecoder) fill() {
 	}
 }
 
-// tell returns the number of bits used so far, rounded up.
-func (d *rangeDecoder) tell() int { return d.used - bits.Len32(d.size) }
-
 var tellBorders = [8]uint32{35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535}
-
-// tellFine is tell in units of 1/8 bit.
-func (d *rangeDecoder) tellFine() int { return tellFine(d.used, d.size) }
 
 func tellFine(used int, size uint32) int {
 	l := bits.Len32(size)

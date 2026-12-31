@@ -2,21 +2,26 @@ package opus
 
 var intensityBits = [24]int{0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37}
 
+func bandWidth(i int) int { return int(bandEdges[i+1] - bandEdges[i]) }
+
+// limits returns the most bits that bands can use, in 1/8.
+func (f *celtFrame) limits() (limits [bandCount]int) {
+	for i := range limits {
+		limits[i] = (int(cacheCaps[2*f.size+f.channels-1][i]) + 64) * f.channels * (bandWidth(i) << uint(f.size)) >> 2
+	}
+	return limits
+}
+
 // allocate reads what a frame says about its use of bits, and shares them out between
 // the bands. It returns the bits held back for the flag of fillBlocks.
 func (f *celtFrame) allocate(d *rangeDecoder, all int) (reserved int) {
 	size, channels := uint(f.size), f.channels
-	start, end := f.start, f.end
-	var limits, boosts, floor, tilt, low, high [bandCount]int
-	var width [bandCount]int
-	for i := range width {
-		width[i] = int(bandEdges[i+1] - bandEdges[i])
-		limits[i] = (int(cacheCaps[2*f.size+channels-1][i]) + 64) * channels * (width[i] << size) >> 2
-	}
+	var boosts [bandCount]int
+	limits := f.limits()
 	total := all << 3
 	log := uint(6)
-	for i := start; i < end; i++ {
-		w := channels * width[i] << size
+	for i := f.start; i < f.end; i++ {
+		w := channels * bandWidth(i) << size
 		step := min(w<<3, max(6<<3, w))
 		loop := log
 		for d.tellFine()+int(loop)<<3 < total && boosts[i] < limits[i] {
@@ -33,9 +38,29 @@ func (f *celtFrame) allocate(d *rangeDecoder, all int) (reserved int) {
 	}
 	trim := 5
 	if d.tellFine()+6<<3 <= total {
-		trim = d.symbol([]uint8{126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0}, 7)
+		trim = d.symbol(trimModel[:], 7)
 	}
-	left := all<<3 - d.tellFine() - 1
+	return f.share(&d.coder, d, nil, all, &boosts, &limits, trim)
+}
+
+// wishes is what an encoder wants a frame to use.
+type wishes struct {
+	intensity int
+	dual      bool
+	coded     int // bands with bits in the frame before
+	top       int // bands that are not empty
+}
+
+// share shares out the bits. It reads some choices from d or, without it, makes them and
+// writes them to e.
+func (f *celtFrame) share(c *coder, d *rangeDecoder, e *rangeEncoder, all int, boosts, limits *[bandCount]int, trim int) (reserved int) {
+	size, channels := uint(f.size), f.channels
+	start, end := f.start, f.end
+	var floor, tilt, low, high, width [bandCount]int
+	for i := range width {
+		width[i] = bandWidth(i)
+	}
+	left := all<<3 - c.tellFine() - 1
 	if f.transient && size >= 2 && left >= (f.size+2)<<3 {
 		reserved = 1 << 3
 	}
@@ -167,7 +192,21 @@ func (f *celtFrame) allocate(d *rangeDecoder, all int) (reserved int) {
 		rest -= edge(coded) * each
 		b := bits[i] + each*width[i] + max(rest-edge(i), 0)
 		if b >= max(floor[i], (channels+1)<<3) {
-			if d.flag(1) {
+			stop := false
+			if d != nil {
+				stop = d.flag(1)
+			} else {
+				depth := 0
+				if coded > 17 {
+					depth = 9
+					if i < f.wish.coded {
+						depth = 7
+					}
+				}
+				stop = coded <= start+2 || b > (depth*width[i]<<size<<3)>>4 && i < f.wish.top
+				e.flag(stop, 1)
+			}
+			if stop {
 				break
 			}
 			sum += 1 << 3
@@ -188,13 +227,26 @@ func (f *celtFrame) allocate(d *rangeDecoder, all int) (reserved int) {
 	f.coded = coded
 	f.intensity = 0
 	if intensity > 0 {
-		f.intensity = start + int(d.uniform(uint32(coded+1-start)))
+		if d != nil {
+			f.intensity = start + int(d.uniform(uint32(coded+1-start)))
+		} else {
+			f.intensity = min(f.wish.intensity, coded)
+			e.uniform(uint32(f.intensity-start), uint32(coded+1-start))
+		}
 	}
 	if f.intensity <= start {
 		left += dual
 		dual = 0
 	}
-	f.dual = dual > 0 && d.flag(1)
+	f.dual = false
+	if dual > 0 {
+		if d != nil {
+			f.dual = d.flag(1)
+		} else {
+			f.dual = f.wish.dual
+			e.flag(f.dual, 1)
+		}
+	}
 
 	rest := left - sum
 	each := rest / edge(coded)
@@ -233,14 +285,14 @@ func (f *celtFrame) allocate(d *rangeDecoder, all int) (reserved int) {
 			} else if b+offset < den*3<<3 {
 				offset += cost >> 3
 			}
-			e := max(0, b+offset+den<<2) / den >> 3
-			if channels*e > b>>3 {
-				e = b >> stereo >> 3
+			fine := max(0, b+offset+den<<2) / den >> 3
+			if channels*fine > b>>3 {
+				fine = b >> stereo >> 3
 			}
-			e = min(e, 8)
-			f.fine[i] = e
-			f.late[i] = e*(den<<3) >= b+offset
-			b -= channels * e << 3
+			fine = min(fine, 8)
+			f.fine[i] = fine
+			f.late[i] = fine*(den<<3) >= b+offset
+			b -= channels * fine << 3
 		} else {
 			excess = max(0, b-channels<<3)
 			b -= excess

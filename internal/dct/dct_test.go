@@ -60,3 +60,25 @@ func BenchmarkTransform(b *testing.B) {
 		})
 	}
 }
+
+func TestFourier(t *testing.T) {
+	const n = 480
+	p := New(2 * n)
+	re, im, tmp := make([]float32, n), make([]float32, n), make([]float32, 4*n)
+	for i := range re {
+		re[i], im[i] = float32(math.Sin(float64(i*i))), float32(math.Cos(float64(i*i*3)))
+	}
+	a, b := p.Fourier(re, im, tmp)
+	for k := range n {
+		var u, v float64
+		for i := range n {
+			s, c := math.Sincos(-2 * math.Pi * float64(i*k%n) / n)
+			x, y := float64(re[i]), float64(im[i])
+			u += x*c - y*s
+			v += x*s + y*c
+		}
+		if math.Abs(u-float64(a[k])) > 1e-4 || math.Abs(v-float64(b[k])) > 1e-4 {
+			t.Fatalf("%d: got %v %v, want %v %v", k, a[k], b[k], u, v)
+		}
+	}
+}

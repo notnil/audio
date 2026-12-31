@@ -185,9 +185,15 @@ func rotationIndex(n, k int) int {
 
 func (t *rotations) get(n, k, spread int) rotation { return t[spread-1][rotationIndex(n, k)] }
 
-// shapes has the state of the decoder for the shape of the bands.
+// shapes decodes the shapes of the bands, or encodes them if e is set.
 type shapes struct {
 	d         *rangeDecoder
+	e         *rangeEncoder
+	c         *coder                 // of one of them
+	drop      bool                   // the encoder does not need what a decoder would get
+	round     int                    // for the angle: 0 to nearest, -1 down, 1 up
+	careful   bool                   // avoid noise in a part without bits
+	energy    *[2][bandCount]float32 // for the encoder, linear
 	band      int
 	intensity int
 	spread    int
@@ -253,8 +259,8 @@ type halves struct {
 	used      int
 }
 
-func (s *shapes) angle(n int, b, fill *int, blocks, blocks0, size int, stereo bool) (h halves) {
-	d := s.d
+func (s *shapes) angle(x, y []float32, b, fill *int, blocks, blocks0, size int, stereo bool) (h halves) {
+	n := len(x)
 	limit := int(logWidth[s.band]) + size*8
 	offset := limit>>1 - 4
 	if stereo && n == 2 {
@@ -264,9 +270,11 @@ func (s *shapes) angle(n int, b, fill *int, blocks, blocks0, size int, stereo bo
 	if stereo && s.band >= s.intensity {
 		steps = 1
 	}
-	before := d.tellFine()
+	before := s.c.tellFine()
 	angle := 0
-	if steps != 1 {
+	if s.e != nil {
+		angle, h.invert = s.encodeAngle(x, y, *b, steps, blocks0, stereo)
+	} else if d := s.d; steps != 1 {
 		switch {
 		case stereo && n > 2:
 			half := steps / 2
@@ -310,7 +318,7 @@ func (s *shapes) angle(n int, b, fill *int, blocks, blocks0, size int, stereo bo
 			h.invert = d.flag(2) && !s.same
 		}
 	}
-	h.used = d.tellFine() - before
+	h.used = s.c.tellFine() - before
 	*b -= h.used
 	h.angle = angle
 	switch angle {
@@ -330,7 +338,7 @@ func (s *shapes) angle(n int, b, fill *int, blocks, blocks0, size int, stereo bo
 	return h
 }
 
-// partition decodes a band or a part of one. It returns which of the blocks are not
+// partition codes a band or a part of one. It returns which of the blocks are not
 // empty.
 func (s *shapes) partition(x []float32, b, blocks int, low []float32, size int, gain float32, fill int) int {
 	n := len(x)
@@ -343,7 +351,7 @@ func (s *shapes) partition(x []float32, b, blocks int, low []float32, size int, 
 			fill = fill&1 | fill<<1
 		}
 		blocks = (blocks + 1) >> 1
-		h := s.angle(n, &b, &fill, blocks, blocks0, size, false)
+		h := s.angle(x[:n], x[n:], &b, &fill, blocks, blocks0, size, false)
 		delta := h.delta
 		if blocks0 > 1 && h.angle&0x3fff != 0 {
 			// Give more bits to the blocks after a loud one.
@@ -415,7 +423,16 @@ func (s *shapes) partition(x []float32, b, blocks int, low []float32, size int, 
 		if q >= 8 {
 			k = (8 + q&7) << uint(q>>3-1)
 		}
-		square := pulses(s.d, x, k)
+		var square float32
+		if s.e != nil {
+			rotateAhead(x, blocks, k, s.spread)
+			square = s.encodePulses(x, k)
+			if s.drop {
+				return 0
+			}
+		} else {
+			square = pulses(s.d, x, k)
+		}
 		mask := 1
 		if blocks > 1 {
 			mask = 0
@@ -434,6 +451,9 @@ func (s *shapes) partition(x []float32, b, blocks int, low []float32, size int, 
 		return mask
 	}
 
+	if s.drop {
+		return 0
+	}
 	all := 1<<uint(blocks) - 1
 	fill &= all
 	if fill == 0 {
@@ -519,8 +539,8 @@ func haar(x []float32, stride int) {
 	}
 }
 
-// decodeBand decodes one channel of a band. Out gets a copy for later bands to repeat.
-func (s *shapes) decodeBand(x []float32, b, blocks int, low []float32, size int, out []float32, gain float32, fill int) int {
+// channel codes one channel of a band. Out gets a copy for later bands to repeat.
+func (s *shapes) channel(x []float32, b, blocks int, low []float32, size int, out []float32, gain float32, fill int) int {
 	n := len(x)
 	if n == 1 {
 		s.sign(x)
@@ -538,6 +558,9 @@ func (s *shapes) decodeBand(x []float32, b, blocks int, low []float32, size int,
 		low = s.folding[:n]
 	}
 	for k := range joined {
+		if s.e != nil {
+			haar(x, 1<<uint(k))
+		}
 		if low != nil {
 			haar(low, 1<<uint(k))
 		}
@@ -548,6 +571,9 @@ func (s *shapes) decodeBand(x []float32, b, blocks int, low []float32, size int,
 	width <<= uint(joined)
 	divided := 0
 	for ; width&1 == 0 && change < 0; change++ {
+		if s.e != nil {
+			haar(x, blocks)
+		}
 		if low != nil {
 			haar(low, blocks)
 		}
@@ -556,10 +582,18 @@ func (s *shapes) decodeBand(x []float32, b, blocks int, low []float32, size int,
 		width >>= 1
 		divided++
 	}
-	if blocks > 1 && low != nil {
-		s.deinterleave(low, blocks<<uint(joined), long)
+	if blocks > 1 {
+		if s.e != nil {
+			s.deinterleave(x, blocks<<uint(joined), long)
+		}
+		if low != nil {
+			s.deinterleave(low, blocks<<uint(joined), long)
+		}
 	}
 	mask := s.partition(x, b, blocks, low, size, gain, fill)
+	if s.drop {
+		return 0
+	}
 	if blocks > 1 {
 		s.interleave(x, blocks<<uint(joined), long)
 	}
@@ -581,18 +615,25 @@ func (s *shapes) decodeBand(x []float32, b, blocks int, low []float32, size int,
 	return mask & (1<<uint(blocks) - 1)
 }
 
-// sign reads a band with a single coefficient, of which only the sign is not known.
+// sign codes a band with a single coefficient, of which only the sign is not known.
 func (s *shapes) sign(x []float32) {
-	x[0] = 1
+	negative := false
 	if s.left >= 1<<3 {
-		if s.d.bits(1) != 0 {
-			x[0] = -1
+		if s.e != nil {
+			negative = x[0] < 0
+			s.e.bit(negative)
+		} else {
+			negative = s.d.bits(1) != 0
 		}
 		s.left -= 1 << 3
 	}
+	x[0] = 1
+	if negative {
+		x[0] = -1
+	}
 }
 
-func (s *shapes) decodePair(x, y []float32, b, blocks int, low []float32, size int, out []float32, fill int) int {
+func (s *shapes) pair(x, y []float32, b, blocks int, low []float32, size int, out []float32, fill int) int {
 	n := len(x)
 	if n == 1 {
 		s.sign(x)
@@ -603,7 +644,7 @@ func (s *shapes) decodePair(x, y []float32, b, blocks int, low []float32, size i
 		return 1
 	}
 	all := fill
-	h := s.angle(n, &b, &fill, blocks, blocks, size, true)
+	h := s.angle(x, y, &b, &fill, blocks, blocks, size, true)
 	var mask int
 	if n == 2 {
 		first, extra := b, 0
@@ -617,10 +658,22 @@ func (s *shapes) decodePair(x, y []float32, b, blocks int, low []float32, size i
 			u, v = y, x
 		}
 		sign := float32(1)
-		if extra != 0 && s.d.bits(1) != 0 {
-			sign = -1
+		if extra != 0 {
+			negative := false
+			if s.e != nil {
+				negative = float32(u[0]*v[1])-float32(u[1]*v[0]) < 0
+				s.e.bit(negative)
+			} else {
+				negative = s.d.bits(1) != 0
+			}
+			if negative {
+				sign = -1
+			}
 		}
-		mask = s.decodeBand(u, first, blocks, low, size, out, 1, all)
+		mask = s.channel(u, first, blocks, low, size, out, 1, all)
+		if s.drop {
+			return 0
+		}
 		v[0], v[1] = -sign*u[1], sign*u[0]
 		for i := range 2 {
 			m, d := float32(h.mid*x[i]), float32(h.side*y[i])
@@ -632,19 +685,22 @@ func (s *shapes) decodePair(x, y []float32, b, blocks int, low []float32, size i
 		s.left -= h.used
 		left := s.left
 		if first >= second {
-			mask = s.decodeBand(x, first, blocks, low, size, out, 1, fill)
+			mask = s.channel(x, first, blocks, low, size, out, 1, fill)
 			left = first - (left - s.left)
 			if left > 3<<3 && h.angle != 0 {
 				second += left - 3<<3
 			}
-			mask |= s.decodeBand(y, second, blocks, nil, size, nil, h.side, fill>>uint(blocks))
+			mask |= s.channel(y, second, blocks, nil, size, nil, h.side, fill>>uint(blocks))
 		} else {
-			mask = s.decodeBand(y, second, blocks, nil, size, nil, h.side, fill>>uint(blocks))
+			mask = s.channel(y, second, blocks, nil, size, nil, h.side, fill>>uint(blocks))
 			left = second - (left - s.left)
 			if left > 3<<3 && h.angle != 16384 {
 				first += left - 3<<3
 			}
-			mask |= s.decodeBand(x, first, blocks, low, size, out, 1, fill)
+			mask |= s.channel(x, first, blocks, low, size, out, 1, fill)
+		}
+		if s.drop {
+			return 0
 		}
 		merge(x, y, h.mid)
 	}
@@ -670,10 +726,9 @@ func merge(x, y []float32, mid float32) {
 	unmix(x, y, mid, 1/root(el), 1/root(er))
 }
 
-// decodeShapes decodes the coefficients of all bands from start to end, without their
+// run codes the coefficients of all bands from start to end, without their
 // energies.
-func (s *shapes) decodeShapes(f *celtFrame, x *[2][maxFrame]float32) {
-	d := s.d
+func (s *shapes) run(f *celtFrame, x *[2][maxFrame]float32) {
 	m := 1 << uint(f.size)
 	blocks := 1
 	if f.transient {
@@ -685,6 +740,7 @@ func (s *shapes) decodeShapes(f *celtFrame, x *[2][maxFrame]float32) {
 	update := true
 	from := 0 // the band to repeat from
 	dual := f.dual
+	s.careful = blocks > 1
 	s.intensity, s.spread = f.intensity, f.spread
 	for i := f.start; i < f.end; i++ {
 		s.band = i
@@ -695,7 +751,7 @@ func (s *shapes) decodeShapes(f *celtFrame, x *[2][maxFrame]float32) {
 		if f.channels == 2 {
 			y = x[1][at : at+n]
 		}
-		tell := d.tellFine()
+		tell := s.c.tellFine()
 		if i != f.start {
 			balance -= tell
 		}
@@ -719,7 +775,7 @@ func (s *shapes) decodeShapes(f *celtFrame, x *[2][maxFrame]float32) {
 		s.change = f.resolution[i]
 		low := -1
 		fillX, fillY := 1<<uint(blocks)-1, 1<<uint(blocks)-1
-		if from != 0 && (s.spread != spreadStrong || blocks > 1 || s.change < 0) {
+		if !s.drop && from != 0 && (s.spread != spreadStrong || blocks > 1 || s.change < 0) {
 			low = max(0, m*int(bandEdges[from])-origin-n)
 			first := from - 1
 			for m*int(bandEdges[first]) > low+origin {
@@ -754,18 +810,22 @@ func (s *shapes) decodeShapes(f *celtFrame, x *[2][maxFrame]float32) {
 		}
 		switch {
 		case dual:
-			fillX = s.decodeBand(u, b/2, blocks, low0, f.size, out0, 1, fillX)
-			fillY = s.decodeBand(y, b/2, blocks, low1, f.size, out1, 1, fillY)
+			fillX = s.channel(u, b/2, blocks, low0, f.size, out0, 1, fillX)
+			fillY = s.channel(y, b/2, blocks, low1, f.size, out1, 1, fillY)
+		case y != nil && s.e != nil && !s.drop && i < f.intensity:
+			fillX = s.encodeTwice(u, y, b, blocks, low0, f.size, out0, fillX|fillY)
+			fillY = fillX
 		case y != nil:
-			fillX = s.decodePair(u, y, b, blocks, low0, f.size, out0, fillX|fillY)
+			fillX = s.pair(u, y, b, blocks, low0, f.size, out0, fillX|fillY)
 			fillY = fillX
 		default:
-			fillX = s.decodeBand(u, b, blocks, low0, f.size, out0, 1, fillX|fillY)
+			fillX = s.channel(u, b, blocks, low0, f.size, out0, 1, fillX|fillY)
 			fillY = fillX
 		}
 		f.masks[0][i] = uint8(fillX)
 		f.masks[f.channels-1][i] = uint8(fillY)
 		balance += f.pulses[i] + tell
 		update = b > n<<3
+		s.careful = false
 	}
 }
