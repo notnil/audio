@@ -10,7 +10,7 @@ standard library.
 |---|---|---|
 | `audio` | samples, channel layouts, conversion between integers and floats, dither, mixing to other layouts | |
 | `aac` | reads and writes AAC-LC, and reads HE-AAC and HE-AAC v2: packets for MP4 and Matroska files, and ADTS files; up to 8 channels, 7 to 96 kHz | HE-AAC when writing, xHE-AAC, Main, LTP and SSR profiles, coupling channels, LATM |
-| `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5 | FLAC in Ogg; cue sheets are skipped |
+| `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5; also in Ogg files, with several streams behind each other | cue sheets are skipped |
 | `mp3` | reads and writes MP3: files with tags, seeking and exact lengths, and single frames; average or constant bitrates, 8 to 48 kHz; also reads layers 1 and 2 (`.mp2`) | layers 1 and 2 when writing; intensity stereo when writing |
 | `opus` | reads and writes Opus: packets for MP4, Matroska and WebM files, and Ogg files with tags, pictures and seeking; speech and music, up to 8 channels (reading: 255), lost packets | deep PLC and other extensions with neural networks, ambisonics |
 | `vorbis` | reads and writes Vorbis: Ogg files with tags, pictures and seeking, and packets for WebM and Matroska files; any sample rate and up to 255 channels | |
@@ -197,6 +197,7 @@ some places, such as FLAC with six channels and resampling at the highest qualit
   are read as they should be: samples match the MD5 sums that are
   in them, and only two of the deliberately faulty files give errors.
 - The reference decoder accepts what the FLAC encoder writes at all efforts.
+- The `flac` program and FFmpeg get the right samples from the Ogg files with FLAC.
 - AAC decodes to the same samples as in FFmpeg, up to rounding, for files from three
   encoders, and FFmpeg does so for files from this one. HE-AAC and HE-AAC v2 also do, for files
   from the FDK encoder and for made-up streams that use all parts of the format.

@@ -31,6 +31,9 @@ type Options struct {
 
 	// Metadata has the tags and pictures to store.
 	Metadata *audio.Metadata
+
+	// Ogg puts the frames into an Ogg file, as for broadcasts. Its name should end in .oga.
+	Ogg bool
 }
 
 // Writer compresses a file. It implements audio.Writer. It works on several
@@ -39,6 +42,7 @@ type Writer struct {
 	w      io.Writer
 	seeker io.WriteSeeker // or nil
 	base   int64          // position of the file in the output
+	ogg    *oggSink       // or nil
 	info   StreamInfo
 	block  int
 	expect int64 // Options.Samples
@@ -65,18 +69,23 @@ type group struct {
 	b                  []byte
 	minBlock, maxBlock int
 	minFrame, maxFrame int
+	frames             []frameEnd
 }
+
+// frameEnd is where a frame ends in its group, and its number of samples.
+type frameEnd struct{ at, block int }
 
 // add counts a frame. The last one of a file does not count for the smallest
 // block.
 func (g *group) add(b []byte, block int) {
 	g.b = append(g.b, b...)
+	g.frames = append(g.frames, frameEnd{len(g.b), block})
 	g.minBlock, g.maxBlock = min(g.minBlock, block), max(g.maxBlock, block)
 	g.minFrame, g.maxFrame = min(g.minFrame, len(b)), max(g.maxFrame, len(b))
 }
 
 func (g *group) reset() {
-	*g = group{b: g.b[:0], minBlock: math.MaxInt, minFrame: math.MaxInt}
+	*g = group{b: g.b[:0], frames: g.frames[:0], minBlock: math.MaxInt, minFrame: math.MaxInt}
 }
 
 // seekInterval is the number of seconds between points in the seek table.
@@ -131,9 +140,12 @@ func NewWriter(w io.Writer, f audio.Format, o *Options) (*Writer, error) {
 	}
 	d.pending = make([][]int32, f.Channels)
 
+	if o.Ogg {
+		d.ogg = newOggSink(w)
+	}
 	head := append([]byte("fLaC"), 0, 0, 0, infoSize)
 	head = d.info.append(head)
-	if d.seeker != nil && o.Samples > 0 {
+	if d.seeker != nil && d.ogg == nil && o.Samples > 0 {
 		if n := min(o.Samples/(seekInterval*int64(f.SampleRate)), 1<<15); n > 0 {
 			head = appendBlockHeader(head, blockSeekTable, int(18*n))
 			d.table = int64(len(head))
@@ -150,6 +162,9 @@ func NewWriter(w io.Writer, f audio.Format, o *Options) (*Writer, error) {
 	meta.Tags = slices.DeleteFunc(slices.Clone(meta.Tags), func(t audio.Tag) bool { return t.Name == layoutTag })
 	if l := f.Speakers(); l != 0 && l != audio.DefaultLayout(f.Channels) {
 		meta.Tags = append(meta.Tags, audio.Tag{Name: layoutTag, Value: fmt.Sprintf("0x%04X", uint32(l))})
+	}
+	if d.ogg != nil {
+		return d, d.ogg.start(&d.info, &meta)
 	}
 	for i := range meta.Pictures {
 		head = appendPicture(head, &meta.Pictures[i])
@@ -237,12 +252,16 @@ func (d *Writer) compress() error {
 			start+int64(d.block) > next {
 			d.points = append(d.points, seekPoint{start, d.written})
 		}
-		if _, err := d.w.Write(g.b); err != nil {
+		if d.ogg != nil {
+			if err := d.ogg.write(g, d.info.SampleRate); err != nil {
+				return err
+			}
+		} else if _, err := d.w.Write(g.b); err != nil {
 			return err
 		}
 		if d.written == 0 {
 			d.sizes = *g
-			d.sizes.b = nil
+			d.sizes.b, d.sizes.frames = nil, nil
 		}
 		d.written += int64(len(g.b))
 		d.sizes.minFrame = min(d.sizes.minFrame, g.minFrame)
@@ -286,6 +305,11 @@ func (d *Writer) finish() error {
 	if err := d.compress(); err != nil {
 		return err
 	}
+	if d.ogg != nil {
+		if err := d.ogg.pages.Flush(true); err != nil {
+			return err
+		}
+	}
 	if d.seeker == nil {
 		if d.expect > 0 && d.expect != d.total {
 			return fmt.Errorf("flac: %d samples, but the start of the file says %d", d.total, d.expect)
@@ -302,6 +326,17 @@ func (d *Writer) finish() error {
 	d.hash.Sum(d.info.MD5[:0])
 	end, err := d.seeker.Seek(0, io.SeekCurrent)
 	if err != nil {
+		return err
+	}
+	if d.ogg != nil {
+		if _, err := d.seeker.Seek(d.base, io.SeekStart); err != nil {
+			return err
+		}
+		// The first page has nothing else.
+		if err := newOggSink(d.w).first(&d.info, d.ogg.headers); err != nil {
+			return err
+		}
+		_, err = d.seeker.Seek(end, io.SeekStart)
 		return err
 	}
 	if _, err := d.seeker.Seek(d.base+8, io.SeekStart); err != nil {
