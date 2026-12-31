@@ -68,6 +68,10 @@ start, and to read and write files.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
+- **Opus encoding on one CPU**: tphakala/go-opus, which has assembly, is 10 to 25% faster for
+  stereo. For the mono file it is twice as fast, and gets a better score for some music. It has
+  only the codec for music and never looks at the sound to choose another one. This module
+  makes the same choices as libopus.
 - **Memory for Opus**: tphakala/go-opus makes fewer allocations when it decodes a file, about 20
   against several hundred.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
@@ -113,16 +117,22 @@ clicks: 5 is the best. Such a model is not a listening test, and the encoder her
 tuned with the same clips. In parentheses are the real rates in kbit/s, without the
 target being reached on easy clips.
 """)
-found = [r for r in rows if r["Kind"] == "aac quality"]
-targets = list(dict.fromkeys(r["File"] for r in found))
-lines = []
-for impl in dict.fromkeys(r["Name"] for r in found):
-    cells = []
-    for t in targets:
-        part = [r for r in found if r["Name"] == impl and r["File"] == t]
-        cells.append(f'{statistics.mean(r["Quality"] for r in part):.2f} ({statistics.mean(r["Rate"] for r in part) / 1000:.0f})')
-    lines.append([label(impl)] + cells)
-table([""] + targets, lines)
+
+
+def scores(kind):
+    found = [r for r in rows if r["Kind"] == kind]
+    targets = list(dict.fromkeys(r["File"] for r in found))
+    lines = []
+    for impl in dict.fromkeys(r["Name"] for r in found):
+        cells = []
+        for t in targets:
+            part = [r for r in found if r["Name"] == impl and r["File"] == t]
+            cells.append(f'{statistics.mean(r["Quality"] for r in part):.2f} ({statistics.mean(r["Rate"] for r in part) / 1000:.0f})')
+        lines.append([label(impl)] + cells)
+    table([""] + targets, lines)
+
+
+scores("aac quality")
 print("""## Opus
 
 Decoding of files that opusenc made, with 64 kbit/s for each channel of music:
@@ -134,6 +144,13 @@ print("""With 12 kbit/s for each channel, most of which goes through the codec f
 of speech depends on all those before, so this does not use several CPUs:
 """)
 speeds("opus decode speech", 1, some)
+print("Encoding with 64 kbit/s for each channel, from samples at 48 kHz:\n")
+speeds("opus encode music", 1, some)
+speeds("opus encode music", 4, some)
+print("Encoding of the mono file as speech with 12 kbit/s:\n")
+speeds("opus encode speech", 1, ["Mono"])
+print("Quality for the same clips as for AAC, and the real rates:\n")
+scores("opus quality")
 print("""## Resampling
 
 Speed is how many seconds of stereo are converted in a second of one CPU. The error is

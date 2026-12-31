@@ -1,5 +1,7 @@
 package opus
 
+import "math"
+
 // These are the plain versions of the functions that have a faster one with vectors.
 // Both give the same results, bit by bit.
 
@@ -53,6 +55,42 @@ func unmixGo(x, y []float32, mid, l, r float32) {
 		m, s := float32(mid*x[i]), y[i]
 		x[i], y[i] = l*(m-s), r*(m+s)
 	}
+}
+
+// loudestGo returns the largest magnitude.
+func loudestGo(x []float32) float32 {
+	most := uint32(0)
+	for _, v := range x {
+		most = max(most, math.Float32bits(v)&^(1<<31))
+	}
+	return math.Float32frombits(most)
+}
+
+// filterFiveGo adds the five values before each one, scaled, to it.
+func filterFiveGo(x []float32, q *[5]float32) {
+	for i := len(x) - 1; i >= 0; i-- {
+		sum := x[i]
+		for k, w := range q[:min(i, 5)] {
+			sum += float32(w * x[i-1-k])
+		}
+		x[i] = sum
+	}
+}
+
+// countSmallGo counts the values whose squares times w are below 1/4, 1/16 and 1/64.
+func countSmallGo(x []float32, w float32) (n [3]int) {
+	for _, v := range x {
+		if v = float32(v*v) * w; v < 0.25 {
+			n[0]++
+			if v < 0.0625 {
+				n[1]++
+				if v < 0.015625 {
+					n[2]++
+				}
+			}
+		}
+	}
+	return n
 }
 
 // turn rotates pairs of values that are stride apart, forth and back.

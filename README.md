@@ -11,12 +11,12 @@ standard library.
 | `audio` | samples, channel layouts, conversion between integers and floats, dither, mixing to other layouts | |
 | `aac` | reads and writes AAC-LC: packets for MP4 and Matroska files, and ADTS files; up to 8 channels, 7 to 96 kHz | HE-AAC (only its AAC-LC core is decoded), Main, LTP and SSR profiles, coupling channels, LATM |
 | `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5 | FLAC in Ogg; cue sheets are skipped |
-| `opus` | reads Opus: packets for MP4, Matroska and WebM files, and Ogg files with tags, pictures and seeking; up to 255 channels, concealment of lost packets | writing (planned) |
+| `opus` | reads and writes Opus: packets for MP4, Matroska and WebM files, and Ogg files with tags, pictures and seeking; speech and music, up to 8 channels (reading: 255), lost packets | deep PLC and other extensions with neural networks, ambisonics |
 | `wav` | reads and writes WAV, RF64 and BW64: 8 to 32 bits, 32 and 64-bit floats, A-law and mu-law, tags | ADPCM and other compressed samples |
 | `pcm` | samples as bytes, for sound devices and other packages | |
 | `resample` | changes the sample rate | |
 
-An Opus encoder, MP3 and Vorbis are planned.
+MP3 and Vorbis are planned.
 
 ## Install
 
@@ -94,7 +94,23 @@ packets, err := enc.Encode(b)
 
 The first `aac.Delay` samples come before the sound.
 
-## Opus packets
+## Opus
+
+`opus.NewWriter` makes Ogg files. For other files and for calls, `opus.NewEncoder` returns
+packets:
+
+```go
+enc, err := opus.NewEncoder(b.Format, &opus.Options{Bitrate: 96000})
+if err != nil {
+	return err
+}
+packets, err := enc.Encode(b)
+```
+
+`enc.Config()` has what the headers of files need. The encoder is a port of that of libopus:
+it chooses between the codecs for speech and music by listening. Set `Options.Live` to get
+each packet at once, and `Options.Loss` if packets can get lost. Without `Live`, music is
+encoded in parts on several goroutines.
 
 `opus.NewDecoder` takes the header from a container, which `opus.ParseConfig` and
 `opus.ParseMP4Config` read. When packets are lost, `Conceal` makes up what is missing:
@@ -125,7 +141,8 @@ is about 1.5 times as fast as that of go-aac. In a model of hearing it has the b
 of five encoders from 64 to 128 kbit/s for stereo, but not at 192 kbit/s.
 
 Opus decoding on one CPU is 1.2 to 2.2 times as fast as in tphakala/go-opus, and more than twice
-as fast as `opusdec` in C.
+as fast as `opusdec` in C. The encoder is a little faster than `opusenc` in C, with the same
+scores for quality. For music, that of go-opus is faster on one CPU, by 10 to 25% for stereo.
 
 All of these also use several CPUs, which makes them about twice as fast on four. Others win in
 some places, such as FLAC with six channels and resampling at the highest quality:
@@ -141,14 +158,17 @@ some places, such as FLAC with six channels and resampling at the highest qualit
   encoders, and FFmpeg does so for files from this one.
 - For 40 kinds of Opus streams, the decoder is in the same state as libopus after each packet.
   Speech is the same bit by bit, and music up to rounding. This holds for lost packets too.
+- After each packet, the Opus encoder is in the same state as the decoder, for all lengths of
+  packets, codecs and bandwidths. `opusdec` and FFmpeg play its files, which sound the same as
+  with the decoder here.
 - Decoding A-law and mu-law gives the same samples as FFmpeg.
 - Output does not depend on vector instructions or the number of goroutines.
-- The decoders and encoders of FLAC and AAC, the Opus decoder and the WAV reader are fuzzed.
+- The decoders and encoders of FLAC, AAC and Opus and the WAV reader are fuzzed.
 
 To run the official files, set `FLAC_TEST_FILES` to a clone of their repository.
 
 ## License
 
-Apache 2.0; see [LICENSE](LICENSE). The tables of `opus` come from libopus, under
-its [BSD license](opus/LICENSE). AAC is covered by patents in some countries, and this
-license does not include any rights to them.
+Apache 2.0; see [LICENSE](LICENSE). The encoder of `opus` and its tables come from
+libopus, under its [BSD license](opus/LICENSE). AAC is covered by patents in some
+countries, and this license does not include any rights to them.

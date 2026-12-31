@@ -31,6 +31,7 @@ type sound struct {
 	pitch     float32 // how well a filter for the pitch works
 	bandwidth int     // bands that are not empty
 	leak      [hearBands + 1]float32
+	count     int // of sounds until this one
 }
 
 type listener struct {
@@ -40,7 +41,7 @@ type listener struct {
 	mem               [hearSize]float32
 	fill              int
 	half              [3]float32 // of the filter for half the rate
-	high, nextHigh    float32    // energy above 12 kHz
+	high              float32    // energy above 12 kHz
 
 	tones     [hearBands]float32
 	tonality  float32
@@ -347,6 +348,7 @@ func (l *listener) hear() {
 	s.slope = slope / 64
 	l.at = (l.at + 1) % hearFrames
 	l.count = min(l.count+1, 10000)
+	s.count = l.count
 
 	var f [25]float32
 	m := &l.shapes
@@ -554,7 +556,7 @@ func (l *listener) next(n int) (s sound) {
 	if ahead < 10 {
 		// There is not much to look at, so use what was before.
 		a, b := low, high
-		for i := at - 1; i >= max(0, at-min(l.count-1, 15)); i-- {
+		for i := at - 1; i >= max(0, at-min(l.sounds[len(l.sounds)-1].count-1, 15)); i-- {
 			a = min(a, l.sounds[i].music)
 			b = max(b, l.sounds[i].music)
 		}

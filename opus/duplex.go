@@ -264,16 +264,16 @@ func (r *resampler) run(out []float32, in []int16) {
 	switch r.rate {
 	case 16:
 		done := resampleWide(out, x[:])
-		resample(out[done:], x[done/3*2:], 4)
+		upsample(out[done:], x[done/3*2:], 4)
 	case 12:
-		resample(out, x[:], 3)
+		upsample(out, x[:], 3)
 	default:
-		resample(out, x[:], 2)
+		upsample(out, x[:], 2)
 	}
 }
 
 // resample sets each output to what is step/6 samples after the one before.
-func resample(out []float32, x []int16, step int) {
+func upsample(out []float32, x []int16, step int) {
 	at, phase := 0, 0
 	for i := range out {
 		p := x[at:][:8]

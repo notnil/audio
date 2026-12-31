@@ -274,16 +274,7 @@ func flatten(x []float32) {
 		p[i] *= w
 	}
 	q := [5]float32{p[0] + 0.8, p[1] + 0.8*p[0], p[2] + 0.8*p[1], p[3] + 0.8*p[2], 0.8 * p[3]}
-	var last [5]float32
-	for i, v := range x {
-		sum := v
-		for k, w := range q {
-			sum += float32(w * last[k])
-		}
-		copy(last[1:], last[:4])
-		last[0] = v
-		x[i] = sum
-	}
+	filterFive(x, &q)
 }
 
 // searchPeriod finds where x, of n/2 values, is most like y, among most/2 places.

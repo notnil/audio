@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 
 	tphakalaaac "github.com/tphakala/go-aac/pcm"
 
@@ -34,7 +35,13 @@ func encodeFile(impl, in, out string, rate int) error {
 		return err
 	}
 	var b bytes.Buffer
-	if err := encodeAAC(impl, &b, src, pcm.Append(nil, src, pcm.S16LE), rate); err != nil {
+	raw := pcm.Append(nil, src, pcm.S16LE)
+	if strings.HasSuffix(out, ".opus") {
+		err = makeOpus(impl, &b, src, raw, rate, false)
+	} else {
+		err = encodeAAC(impl, &b, src, raw, rate)
+	}
+	if err != nil {
 		return err
 	}
 	return os.WriteFile(out, b.Bytes(), 0o644)

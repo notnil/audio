@@ -1,10 +1,10 @@
-"""Compares how AAC encoders sound, as far as the model of ViSQOL can tell:
+"""Compares how AAC and Opus encoders sound, as far as the model of ViSQOL can tell:
 
-    python3 quality.py BENCH FILES DIR > QUALITY.json
+    python3 quality.py BENCH FILES DIR [aac] [opus] > QUALITY.json
 
 BENCH is the benchmark program, FILES a clone of
 github.com/ietf-wg-cellar/flac-test-files, and DIR a place for the clips. It needs
-ffmpeg, fdkaac, faac and pip install visqol-python.
+ffmpeg, fdkaac, faac, opusenc and pip install visqol-python.
 """
 import glob
 import json
@@ -18,10 +18,11 @@ import wave
 from concurrent.futures import ProcessPoolExecutor
 
 BENCH, FILES, DIR = sys.argv[1:4]
+KINDS = sys.argv[4:] or ["aac", "opus"]
 CLIPS = {"02": 0, "04": 0, "11": 0, "24": 12, "26": 6, "29": 0, "46": 0, "53": 30, "55": 8, "57": 0}
 SPEECH = "The quick brown fox jumps over the lazy dog. She sells sea shells by the sea shore, and the shells she sells are sea shells for sure."
-ENCODERS = ["audio", "tphakala", "fdkaac", "ffmpeg", "faac"]
-RATES = [64000, 96000, 128000, 192000]
+ENCODERS = {"aac": ["audio", "tphakala", "fdkaac", "ffmpeg", "faac"], "opus": ["audio", "tphakala", "opusenc"]}
+RATES = {"aac": [64000, 96000, 128000, 192000], "opus": [32000, 48000, 64000, 96000, 128000]}
 
 
 def run(*args):
@@ -61,13 +62,15 @@ def measure(job):
         import visqol
         api = visqol.VisqolApi()
         api.create(mode="audio")
-    encoder, rate, clip = job
-    out = f"{DIR}/{encoder} {rate} {os.path.basename(clip)}.aac"
+    kind, encoder, rate, clip = job
+    out = f"{DIR}/{encoder} {rate} {os.path.basename(clip)}.{kind}"
     k = str(rate // 1000)
     if encoder in ("audio", "tphakala"):
         run(BENCH, "-encode", encoder, "-rate", str(rate), clip, out)
     elif encoder == "fdkaac":
         run("fdkaac", "-S", "-f", "2", "-b", str(rate), "-o", out, clip)
+    elif encoder == "opusenc":
+        run("opusenc", "--quiet", "--bitrate", k, clip, out)
     elif encoder == "ffmpeg":
         run("ffmpeg", "-y", "-i", clip, "-b:a", str(rate), out)
     else:
@@ -79,13 +82,13 @@ def measure(job):
     size = os.path.getsize(out)
     os.remove(out)
     os.remove(out + ".wav")
-    return {"Kind": "aac quality", "Name": encoder, "File": f"{k} kbit/s", "Clip": os.path.basename(clip)[:-4], "CPUs": 0, "Quality": score, "Rate": size * 8 / seconds}
+    return {"Kind": kind + " quality", "Name": encoder, "File": f"{k} kbit/s", "Clip": os.path.basename(clip)[:-4], "CPUs": 0, "Quality": score, "Rate": size * 8 / seconds}
 
 
 if __name__ == "__main__":
     os.makedirs(DIR, exist_ok=True)
     clips()
-    jobs = [(e, r, c) for e in ENCODERS for r in RATES for c in sorted(glob.glob(f"{DIR}/*.wav"))]
+    jobs = [(k, e, r, c) for k in KINDS for e in ENCODERS[k] for r in RATES[k] for c in sorted(glob.glob(f"{DIR}/*.wav"))]
     with ProcessPoolExecutor() as p:
         for r in p.map(measure, jobs):
             print(json.dumps(r))

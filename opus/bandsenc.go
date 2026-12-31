@@ -5,7 +5,7 @@ import "math"
 // encodePulses replaces x with the integers, whose magnitudes add up to k, that point
 // most in its direction, and writes them. It returns the sum of their squares.
 func (s *shapes) encodePulses(x []float32, k int) float32 {
-	square := search(x, k)
+	square := s.finder.search(x, k)
 	n := len(x)
 	v := x[n-1]
 	index := uint32(0)
@@ -29,13 +29,19 @@ func absolute(x float32) float32 {
 	return math.Float32frombits(math.Float32bits(x) &^ (1 << 31))
 }
 
+// finder is memory for search.
+type finder struct {
+	m [176]float32 // without the signs
+	y [176]float32 // 2·z
+	z [176]float32 // the integers
+}
+
 // search finds the integers for encodePulses.
-func search(x []float32, k int) float32 {
-	var magnitude, twice, whole [176]float32
+func (p *finder) search(x []float32, k int) float32 {
 	n := len(x)
-	m, y, z := magnitude[:n], twice[:n], whole[:n] // y is 2·z
+	m, y, z := p.m[:n], p.y[:n], p.z[:n]
 	for i, v := range x {
-		m[i] = absolute(v)
+		m[i], y[i], z[i] = absolute(v), 0, 0
 	}
 	left := k
 	var xy, yy float32
@@ -67,36 +73,35 @@ func search(x []float32, k int) float32 {
 		z[0] += f
 		left = 0
 	}
-	for ; left > 0; left-- {
-		yy++
-		best := bestPulse(m, y, xy, yy)
-		xy += m[best]
-		yy += y[best]
-		y[best] += 2
-		z[best]++
-	}
+	yy = p.place(n, left, xy, yy)
 	for i, v := range x {
-		x[i] = math.Float32frombits(math.Float32bits(z[i]) | math.Float32bits(v)&(1<<31))
-		if z[i] == 0 {
-			x[i] = 0
-		}
+		u := math.Float32bits(z[i])
+		some := uint32(int32(-u) >> 31) // all bits if there is a pulse
+		x[i] = math.Float32frombits(u | math.Float32bits(v)&some&(1<<31))
 	}
 	return yy
 }
 
-func bestPulse(m, y []float32, xy, yy float32) int {
-	y = y[:len(m)]
-	best := 0
-	num, den := float32(-1), float32(1)
-	for i, v := range m {
-		a := xy + v
-		a = float32(a * a)
-		b := yy + y[i]
-		if float32(den*a) > float32(b*num) {
-			num, den, best = a, b, i
+// place adds one at a time where that makes the angle to m the smallest.
+func (p *finder) placeGo(n, left int, xy, yy float32) float32 {
+	for ; left > 0; left-- {
+		yy++
+		// The bits of numbers without a sign have the same order. With the position below
+		// them, the first one wins, and no jump is hard to foresee.
+		most := uint64(0)
+		y := p.y[:n]
+		for i, v := range p.m[:n] {
+			a := xy + v
+			a = float32(a*a) / (yy + y[i])
+			most = max(most, uint64(math.Float32bits(a))<<8|uint64(255-i))
 		}
+		best := 255 - int(most&255)
+		xy += p.m[best]
+		yy += p.y[best]
+		p.y[best] += 2
+		p.z[best]++
 	}
-	return best
+	return yy
 }
 
 // rotateAhead is the opposite of rotate.

@@ -608,20 +608,7 @@ func (c *celtEncoder) chooseSpread(f *celtFrame, b *boost, update bool) int {
 			if n <= 8 {
 				continue
 			}
-			var small [3]int
-			w := float32(n)
-			for _, v := range c.x[j][int(bandEdges[i])<<size:][:n] {
-				v = float32(v*v) * w
-				if v < 0.25 {
-					small[0]++
-					if v < 0.0625 {
-						small[1]++
-						if v < 0.015625 {
-							small[2]++
-						}
-					}
-				}
-			}
+			small := countSmall(c.x[j][int(bandEdges[i])<<size:][:n], float32(n))
 			if i > bandCount-4 {
 				high += 32 * (small[0] + small[1]) / n
 			}

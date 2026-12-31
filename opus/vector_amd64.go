@@ -3,6 +3,8 @@
 package opus
 
 import (
+	"math"
+	"math/bits"
 	"simd/archsimd"
 	"unsafe"
 )
@@ -140,4 +142,119 @@ func resampleWide(out []float32, x []int16) int {
 	}
 	archsimd.ClearAVXUpperBits()
 	return done
+}
+
+var (
+	swapHalves = [8]uint32{4, 5, 6, 7, 0, 1, 2, 3}
+	swapPairs  = [8]uint32{2, 3, 0, 1, 6, 7, 4, 5}
+	swapOnes   = [8]uint32{1, 0, 3, 2, 5, 4, 7, 6}
+)
+
+func (p *finder) place(n, left int, xy, yy float32) float32 {
+	if !avx2 || n < 32 || left <= 0 {
+		return p.placeGo(n, left, xy, yy)
+	}
+	end := (n + 7) &^ 7
+	for i := n; i < end; i++ {
+		p.m[i], p.y[i] = 0, 1e30 // never the best
+	}
+	for ; left > 0; left-- {
+		yy++
+		best := bestPulse(&p.m, &p.y, end, xy, yy)
+		xy += p.m[best]
+		yy += p.y[best]
+		p.y[best] += 2
+		p.z[best]++
+	}
+	return yy
+}
+
+// bestPulse ends with ClearAVXUpperBits, since the code around it is slow otherwise.
+func bestPulse(m, y *[176]float32, end int, xy, yy float32) int {
+	a, b := archsimd.BroadcastFloat32x8(xy), archsimd.BroadcastFloat32x8(yy)
+	most := archsimd.BroadcastFloat32x8(-1)
+	for i := 0; i <= len(m)-8 && i < end; i += 8 {
+		u := a.Add(archsimd.LoadFloat32x8Array((*[8]float32)(m[i:])))
+		v := b.Add(archsimd.LoadFloat32x8Array((*[8]float32)(y[i:])))
+		most = u.Mul(u).Div(v).Max(most)
+	}
+	most = most.Max(most.Permute(archsimd.LoadUint32x8Array(&swapHalves)))
+	most = most.Max(most.Permute(archsimd.LoadUint32x8Array(&swapPairs)))
+	most = most.Max(most.Permute(archsimd.LoadUint32x8Array(&swapOnes)))
+	for i := 0; i <= len(m)-8 && i < end; i += 8 {
+		u := a.Add(archsimd.LoadFloat32x8Array((*[8]float32)(m[i:])))
+		v := b.Add(archsimd.LoadFloat32x8Array((*[8]float32)(y[i:])))
+		if k := u.Mul(u).Div(v).Equal(most).ToBits(); k != 0 {
+			archsimd.ClearAVXUpperBits()
+			return i + bits.TrailingZeros8(k)
+		}
+	}
+	archsimd.ClearAVXUpperBits()
+	return 0
+}
+
+func loudest(x []float32) float32 {
+	if !avx2 || len(x) < 16 {
+		return loudestGo(x)
+	}
+	mask := archsimd.BroadcastInt32x8(1<<31 - 1)
+	var most archsimd.Int32x8
+	rest := x
+	for len(rest) >= 8 {
+		most = most.Max(archsimd.LoadFloat32x8(rest).ToBits().BitsToInt32().And(mask))
+		rest = rest[8:]
+	}
+	most = most.Max(archsimd.LoadFloat32x8(x[len(x)-8:]).ToBits().BitsToInt32().And(mask))
+	var t [8]int32
+	most.StoreArray(&t)
+	archsimd.ClearAVXUpperBits()
+	return math.Float32frombits(uint32(max(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7])))
+}
+
+func filterFive(x []float32, q *[5]float32) {
+	n := len(x)
+	if avx2 && n >= 13 {
+		a, b, c := archsimd.BroadcastFloat32x8(q[0]), archsimd.BroadcastFloat32x8(q[1]), archsimd.BroadcastFloat32x8(q[2])
+		d, e := archsimd.BroadcastFloat32x8(q[3]), archsimd.BroadcastFloat32x8(q[4])
+		for ; n >= 13; n -= 8 {
+			t := x[n-13 : n][:13]
+			sum := archsimd.LoadFloat32x8(t[5:]).Add(a.Mul(archsimd.LoadFloat32x8(t[4:])))
+			sum = sum.Add(b.Mul(archsimd.LoadFloat32x8(t[3:]))).Add(c.Mul(archsimd.LoadFloat32x8(t[2:])))
+			sum = sum.Add(d.Mul(archsimd.LoadFloat32x8(t[1:]))).Add(e.Mul(archsimd.LoadFloat32x8(t)))
+			sum.Store(t[5:])
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	filterFiveGo(x[:n], q)
+}
+
+func countSmall(x []float32, w float32) (n [3]int) {
+	if avx2 && len(x) >= 16 {
+		scale := archsimd.BroadcastFloat32x8(w)
+		a, b, c := archsimd.BroadcastFloat32x8(0.25), archsimd.BroadcastFloat32x8(0.0625), archsimd.BroadcastFloat32x8(0.015625)
+		var na, nb, nc archsimd.Int32x8
+		for len(x) >= 8 {
+			v := archsimd.LoadFloat32x8(x)
+			v = v.Mul(v).Mul(scale)
+			na = na.Sub(v.Less(a).ToInt32x8())
+			nb = nb.Sub(v.Less(b).ToInt32x8())
+			nc = nc.Sub(v.Less(c).ToInt32x8())
+			x = x[8:]
+		}
+		var t [3][8]int32
+		na.StoreArray(&t[0])
+		nb.StoreArray(&t[1])
+		nc.StoreArray(&t[2])
+		archsimd.ClearAVXUpperBits()
+		for i := range t {
+			for _, v := range t[i] {
+				n[i] += int(v)
+			}
+		}
+	}
+	rest := countSmallGo(x, w)
+	for i, v := range rest {
+		n[i] += v
+	}
+	return n
 }

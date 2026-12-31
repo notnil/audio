@@ -24,10 +24,11 @@ type settings struct {
 	dtx      bool // hardly any packets while it is quiet
 	low      bool // only has low frequencies
 
-	mode     int // 0 for any
-	channels int // 0 for any
-	band     int // -1 for any
-	voice    int // probability in 1/128, or -1
+	mode     int  // 0 for any
+	channels int  // 0 for any
+	band     int  // -1 for any
+	ahead    bool // the listener gets the samples in advance
+	voice    int  // probability in 1/128, or -1
 	depth    int
 }
 
@@ -235,9 +236,7 @@ func (s *streamEncoder) encode(dst []byte, in [][]float32, n, most int, delimite
 	frames := Rate / n
 	peak, energy := float32(0), float32(0)
 	for _, x := range in {
-		for _, v := range x[:n] {
-			peak = max(peak, absolute(v))
-		}
+		peak = max(peak, loudest(x[:n]))
 		energy += dot(x[:n], x[:n])
 	}
 	energy /= float32(n * len(in))
@@ -246,7 +245,9 @@ func (s *streamEncoder) encode(dst []byte, in [][]float32, n, most int, delimite
 	var heard sound
 	read, part := s.listener.read, s.listener.part
 	if s.effort >= 7 {
-		s.listener.add(in, n)
+		if !s.ahead {
+			s.listener.add(in, n)
+		}
 		read, part = s.listener.read, s.listener.part
 		heard = s.listener.next(n)
 	}
@@ -607,10 +608,12 @@ func pack(dst []byte, head byte, frames [][]byte, room int, fill, delimited bool
 		}
 		dst = append(dst, head|3, k)
 		if padding > 0 {
-			for padding--; padding >= 255; padding -= 255 {
+			more := (padding - 1) / 255 // each stands for 254 zeros and itself
+			for range more {
 				dst = append(dst, 255)
 			}
-			dst = append(dst, byte(padding))
+			dst = append(dst, byte(padding-1-255*more))
+			padding -= 1 + more
 		}
 		for i := range frames[:count-1] {
 			if !same {

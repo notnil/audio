@@ -205,6 +205,7 @@ type shapes struct {
 	norm    [2][maxFrame]float32
 	folding [176]float32
 	tmp     [176]float32
+	finder  finder
 }
 
 func random(seed uint32) uint32 { return 1664525*seed + 1013904223 }

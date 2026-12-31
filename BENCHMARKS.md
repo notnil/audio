@@ -21,6 +21,10 @@ start, and to read and write files.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
+- **Opus encoding on one CPU**: tphakala/go-opus, which has assembly, is 10 to 25% faster for
+  stereo. For the mono file it is twice as fast, and gets a better score for some music. It has
+  only the codec for music and never looks at the sound to choose another one. This module
+  makes the same choices as libopus.
 - **Memory for Opus**: tphakala/go-opus makes fewer allocations when it decodes a file, about 20
   against several hundred.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
@@ -176,6 +180,35 @@ of speech depends on all those before, so this does not use several CPUs:
 | pion | 144 | 49 | 28 | 29 | 32 | 59 |
 | opusdec | 105 | 54 | 21 | 27 | 26 | 17 |
 | ffmpeg | 50 | 42 | 24 | 25 | 16 | 5 |
+
+Encoding with 64 kbit/s for each channel, from samples at 48 kHz:
+
+| MB/s, 1 CPU | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|
+| **audio** | 16 | 17 | 16 | 14 | 14 | 24 |
+| tphakala | **18** | **21** | **20** | **17** | **16** | **53** |
+| opusenc | 13 | 14 | 14 | 13 | 10 | 11 |
+
+| MB/s, 4 CPUs | 192 kHz, 24 bits | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|
+| **audio** | 15 | **31** | **35** | **31** | **20** | 26 |
+| tphakala | **18** | 21 | 20 | 17 | 18 | **54** |
+| opusenc | 13 | 14 | 13 | 13 | 13 | 12 |
+
+Encoding of the mono file as speech with 12 kbit/s:
+
+| MB/s, 1 CPU | Mono |
+|---|---:|
+| **audio** | **6** |
+| opusenc | 5 |
+
+Quality for the same clips as for AAC, and the real rates:
+
+|  | 32 kbit/s | 48 kbit/s | 64 kbit/s | 96 kbit/s | 128 kbit/s |
+|---|---:|---:|---:|---:|---:|
+| **audio** | 3.92 (34) | 4.07 (51) | 4.18 (69) | 4.40 (102) | 4.51 (136) |
+| tphakala | 3.99 (38) | 4.05 (54) | 4.22 (70) | 4.42 (102) | 4.51 (136) |
+| opusenc | 3.93 (35) | 4.07 (52) | 4.17 (70) | 4.40 (102) | 4.51 (135) |
 
 ## Resampling
 

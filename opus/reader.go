@@ -1,3 +1,4 @@
+// Package opus encodes and decodes Opus, the codec of calls, WebM files and many streams.
 package opus
 
 import (
@@ -413,8 +414,8 @@ func (d *Reader) decode(workers int) {
 		if !guess {
 			return
 		}
-		for _, x := range d.items[p.from:p.to] {
-			if !x.plain {
+		for i := p.from; i < p.to; i++ {
+			if !d.items[i].plain {
 				return
 			}
 		}
@@ -431,7 +432,8 @@ func (d *Reader) decode(workers int) {
 		}
 		x := d.spare[i-1]
 		x.Reset()
-		for _, y := range d.items[from:p.from] {
+		for ; from < p.from; from++ {
+			y := &d.items[from] // no copy, since the one before writes its error there
 			x.Decode(d.data[y.from:y.to:y.to])
 		}
 		p.start = resize(p.start, len(x.streams))

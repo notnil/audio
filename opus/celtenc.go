@@ -20,6 +20,7 @@ type celtEncoder struct {
 	depth       int  // bits of the samples of the source
 
 	alone bool // the next frame does not need those before
+	plain bool // no filter for the pitch
 
 	sound sound // about the frame
 
@@ -169,7 +170,7 @@ func (c *celtEncoder) encode(in [][]float32, n int, data []byte, e *rangeEncoder
 		f.transient, weak, strength, channel = c.attack(shortBlock+n, tone, purity, hybrid && room < 15 && !c.voiced)
 	}
 	purity = min(purity, 1-strength)
-	filter, code := c.chooseFilter(n, !c.alone && free > 12*channels && !hybrid && !silence && tell+16 <= all, free, strength, tone, purity)
+	filter, code := c.chooseFilter(n, !c.alone && !c.plain && free > 12*channels && !hybrid && !silence && tell+16 <= all, free, strength, tone, purity)
 	jump := (filter.gain > 0.4 || c.filter.gain > 0.4) && (!c.sound.valid || c.sound.tonality > 0.3) &&
 		(float32(filter.period) > 1.26*float32(c.filter.period) || float32(filter.period) < 0.79*float32(c.filter.period))
 	if filter.gain > 0 {
@@ -396,12 +397,8 @@ func (c *celtEncoder) load(in [][]float32, n int) bool {
 	peak, end := c.peak, float32(0)
 	for j := range c.channels {
 		x := in[j][:n]
-		for _, v := range x[:n-shortBlock] {
-			peak = max(peak, absolute(v))
-		}
-		for _, v := range x[n-shortBlock:] {
-			end = max(end, absolute(v))
-		}
+		peak = max(peak, loudest(x[:n-shortBlock]))
+		end = max(end, loudest(x[n-shortBlock:]))
 	}
 	peak = max(peak, end)
 	c.peak = end
