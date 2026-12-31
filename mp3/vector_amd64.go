@@ -299,3 +299,188 @@ func fold(rows *[16][64]float32, out *[32]float32) {
 	put(out[24:32], a3.Add(b3))
 	archsimd.ClearAVXUpperBits()
 }
+
+func split(x []float32, out *[8][32]float32) {
+	if !avx2 {
+		splitGo(x, out)
+		return
+	}
+	x = x[:7*32+512]
+	back := archsimd.LoadUint32x8Array(&backward)
+	neg := archsimd.LoadUint32x8Array(&minus)
+	var y [4][8]vec // eight lines at eight times
+	for t := range 8 {
+		x := (*[512]float32)(x[32*t:])
+		var v [8]vec
+		for j := range 4 {
+			var a, b vec
+			for i := range 8 {
+				u := (*[64]float32)(x[64*i:])
+				w0, w1 := &synthesisWindow[2*i], &synthesisWindow[2*i+1]
+				a = a.Add(get(u[8*j:]).Mul(get(w0[8*j:])))
+				b = b.Add(get(u[32+8*j:]).Mul(get(w1[8*j:])))
+			}
+			v[j], v[4+j] = a, b
+		}
+		// The sums of gather: v[k-16] - v[48-k] for the upper half, and
+		// -(v[48-k] + v[48+k]) for the lower one, with v[48] once.
+		var z [72]float32
+		for j := range v {
+			put(z[8*j:], v[j])
+		}
+		z48 := z[48]
+		z[48] = 0
+		for j := range 2 {
+			y[2+j][t] = v[j].Sub(get(z[32-8*j-7:]).Permute(back))
+		}
+		y[0][t] = flip(get(z[41:]).Permute(back).Add(get(z[48:])), neg)
+		y[1][t] = flip(get(z[33:]).Permute(back).Add(v[7]), neg)
+		if z48 != 0 {
+			var one [8]float32
+			one[0] = -z48
+			y[0][t] = y[0][t].Add(get(one[:]))
+		}
+	}
+	var a, b [32]vec
+	for j := range y {
+		transpose(&y[j])
+		copy(a[8*j:], y[j][:])
+	}
+	p, q := &a, &b
+	for n := 32; n > 1; n /= 2 {
+		for from := 0; from < 32; from += n {
+			var last vec
+			for i := range n / 2 {
+				v := p[(from+2*i+1)&31]
+				q[(from+i)&31], q[(from+n/2+i)&31] = p[(from+2*i)&31], v.Add(last)
+				last = v
+			}
+		}
+		p, q = q, p
+	}
+	for n := 2; n <= 32; n *= 2 {
+		for i := range n / 2 {
+			w := archsimd.BroadcastFloat32x8(secants[(n/2+i)&31])
+			for from := 0; from < 32; from += n {
+				e, o := p[(from+i)&31], p[(from+n/2+i)&31].Mul(w)
+				q[(from+i)&31], q[(from+n-1-i)&31] = e.Add(o), e.Sub(o)
+			}
+		}
+		p, q = q, p
+	}
+	for j := range 4 {
+		m := (*[8]vec)(p[8*j:])
+		transpose(m)
+		for t := range m {
+			put(out[t][8*j:], m[t])
+		}
+	}
+	archsimd.ClearAVXUpperBits()
+}
+
+func longSpectrum(x []float32, rows *[36][32]float32, at int, table *[18][36]float32) {
+	if !avx2 {
+		longSpectrumGo(x, rows, at, table)
+		return
+	}
+	var in [36]vec
+	for i := range in {
+		in[i] = get(rows[i][at:])
+	}
+	var out [24]vec
+	for k := 0; k < 18; k += 3 {
+		a, b, c := &table[k], &table[k+1], &table[k+2]
+		var u, v, w vec
+		for i := range in {
+			x := in[i]
+			u = u.Add(x.Mul(archsimd.BroadcastFloat32x8(a[i])))
+			v = v.Add(x.Mul(archsimd.BroadcastFloat32x8(b[i])))
+			w = w.Add(x.Mul(archsimd.BroadcastFloat32x8(c[i])))
+		}
+		out[k], out[k+1], out[k+2] = u, v, w
+	}
+	x = x[:8*18]
+	for _, from := range [3]int{0, 8, 16} {
+		m := (*[8]vec)(out[from:])
+		transpose(m)
+	}
+	for lane := range 8 {
+		y := x[18*lane:][:18]
+		put(y, out[lane])
+		put(y[8:], out[8+lane])
+		var t [8]float32
+		put(t[:], out[16+lane])
+		y[16], y[17] = t[0], t[1]
+	}
+	archsimd.ClearAVXUpperBits()
+}
+
+func addPairs(t *[256]sums, q []int32, s *sums) {
+	if !avx2 {
+		addPairsGo(t, q, s)
+		return
+	}
+	v := archsimd.LoadUint16x16Array((*[lanes]uint16)(s))
+	for ; len(q) >= 2; q = q[2:] {
+		v = v.Add(archsimd.LoadUint16x16Array((*[lanes]uint16)(&t[(min(q[0], 15)*16+min(q[1], 15))&255])))
+	}
+	v.StoreArray((*[lanes]uint16)(s))
+	archsimd.ClearAVXUpperBits()
+}
+
+// deepen takes lengths that are multiples of 8.
+func deepen(sum, best, costs []float32, at, step, from, to int) {
+	if !avx2 {
+		deepenGo(sum, best, costs, at, step, from, to)
+		return
+	}
+	best = best[:len(sum)]
+	for i := 0; i+8 <= len(sum); i += 8 {
+		var v vec
+		if to == 0 {
+			v = get(costs[at+i:])
+		} else {
+			v = get(best[i:])
+			for f := from; f <= to; f++ {
+				v = v.Min(get(costs[at+i-f*step:]))
+			}
+		}
+		put(best[i:], v)
+		put(sum[i:], get(sum[i:]).Add(v))
+	}
+	archsimd.ClearAVXUpperBits()
+}
+
+// numbers are those from 0 on.
+var numbers = func() (t [allGains + 8]float32) {
+	for i := range t {
+		t[i] = float32(i)
+	}
+	return t
+}()
+
+func ramp(dst []float32, first, slope, most float32) {
+	i := 0
+	if avx2 {
+		f, s, m := archsimd.BroadcastFloat32x8(first), archsimd.BroadcastFloat32x8(slope), archsimd.BroadcastFloat32x8(most)
+		for ; i+8 <= len(dst) && i < allGains; i += 8 {
+			put(dst[i:], f.Add(get(numbers[i:]).Mul(s)).Min(m))
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	rampGo(dst, first, slope, most, i)
+}
+
+// lowest takes lengths that are multiples of 8.
+func lowest(dst, a, b []float32, add float32) {
+	if !avx2 {
+		lowestGo(dst, a, b, add)
+		return
+	}
+	a, b = a[:len(dst)], b[:len(dst)]
+	x := archsimd.BroadcastFloat32x8(add)
+	for i := 0; i+8 <= len(dst); i += 8 {
+		put(dst[i:], get(dst[i:]).Min(get(a[i:]).Add(get(b[i:])).Add(x)))
+	}
+	archsimd.ClearAVXUpperBits()
+}

@@ -3,6 +3,8 @@ package aac
 import (
 	"encoding/binary"
 	"math"
+
+	"github.com/notnil/audio/internal/quant"
 )
 
 type bitWriter struct {
@@ -67,7 +69,7 @@ func (w *bitWriter) channel(l *lines, scales *[120]int16, common bool) {
 			continue
 		}
 		lo, hi := l.start[b], l.start[b+1]
-		most[b], _ = quantize(q[lo:hi], l.spec[lo:hi], l.power[lo:hi], l.root[lo:hi], int(scales[b]))
+		most[b], _ = quant.Band(q[lo:hi], l.spec[lo:hi], l.power[lo:hi], l.root[lo:hi], &lengths.steps[scales[b]&255])
 		if first < 0 {
 			first = int(scales[b])
 		}

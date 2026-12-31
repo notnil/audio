@@ -73,7 +73,7 @@ jobs:
         run: .github/avx512.sh
 
   official:
-    name: Official FLAC test files
+    name: Official test files
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -86,6 +86,8 @@ jobs:
           cache-dependency-path: '**/go.mod'
       - run: git clone --depth 1 https://github.com/ietf-wg-cellar/flac-test-files "$RUNNER_TEMP/files"
       - run: FLAC_TEST_FILES="$RUNNER_TEMP/files" go test -run TestOfficial ./flac
+      - run: git clone --depth 1 https://github.com/lieff/minimp3 "$RUNNER_TEMP/minimp3"
+      - run: MP3_TEST_FILES="$RUNNER_TEMP/minimp3/vectors" go test -run TestOfficial ./mp3
 
   fuzz:
     runs-on: ubuntu-latest
@@ -100,8 +102,8 @@ jobs:
           cache-dependency-path: '**/go.mod'
       - name: Fuzz for a while
         run: |
-          for p in "wav FuzzDecode" "flac FuzzDecode" "flac FuzzEncode" "aac FuzzDecode" "aac FuzzPacket" "aac FuzzEncode" "opus FuzzDecode" "opus FuzzPacket" "opus FuzzEncode"; do
+          for p in "wav FuzzDecode" "flac FuzzDecode" "flac FuzzEncode" "aac FuzzDecode" "aac FuzzPacket" "aac FuzzEncode" "mp3 FuzzDecode" "mp3 FuzzFrame" "mp3 FuzzEncode" "opus FuzzDecode" "opus FuzzPacket" "opus FuzzEncode"; do
             set -- $p
-            go test ./$1 -run '^$' -fuzz "^$2\$" -fuzztime 45s -fuzzminimizetime 5x || failed=1
+            go test ./$1 -run '^$' -fuzz "^$2\$" -fuzztime 40s -fuzzminimizetime 5x || failed=1
           done
           test -z "$failed"

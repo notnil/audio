@@ -30,7 +30,10 @@ type granule struct {
 	quads    int    // table
 	share    int    // groups of scale factors that are the same as in the granule before
 	layout   *layout
-	top      int // frequencies before only zeros follow
+
+	// for the encoder
+	end  int    // of the numbers that are not zero
+	size [4]int // of the scale factors
 }
 
 // layout has the bands in the order of the bit stream.

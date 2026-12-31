@@ -75,5 +75,43 @@ func TestVectors(t *testing.T) {
 		foldGo(&rows[0], &a)
 		fold(&rows[0], &b)
 		equal("fold", a[:], b[:])
+
+		pcm := make([]float32, 7*32+512)
+		fill(pcm)
+		var u, v [8][32]float32
+		splitGo(pcm, &u)
+		split(pcm, &v)
+		for i := range u {
+			equal("split", u[i][:], v[i][:])
+		}
+		var many [36][32]float32
+		for i := range many {
+			fill(many[i][:])
+		}
+		longSpectrumGo(x[0][:144], &many, 8, &longCosines[1])
+		longSpectrum(x[1][:144], &many, 8, &longCosines[1])
+		equal("longSpectrum", x[0][:144], x[1][:144])
+
+		costs := make([]float32, allGains)
+		fill(costs)
+		copy(y[0][:], x[0][:])
+		copy(y[1][:], x[1][:])
+		from := r.IntN(5)
+		to := from + r.IntN(9)
+		deepenGo(x[0][:windowed], x[1][:], costs, deepest-deepLower, 2, from, to)
+		deepen(y[0][:windowed], y[1][:], costs, deepest-deepLower, 2, from, to)
+		equal("deepen", x[0][:], y[0][:])
+		equal("deepen", x[1][:], y[1][:])
+
+		values := make([]int32, 2*r.IntN(50))
+		for i := range values {
+			values[i] = int32(math.Exp(6 * r.Float64()))
+		}
+		var s0, s1 sums
+		addPairsGo(&encodeCodes().pairs, values, &s0)
+		addPairs(&encodeCodes().pairs, values, &s1)
+		if s0 != s1 {
+			t.Fatal("addPairs")
+		}
 	}
 }

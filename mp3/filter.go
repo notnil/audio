@@ -207,10 +207,7 @@ func (c *channel) transform(x *[lines]float32, g *granule, top, fixed int, out *
 	}
 }
 
-var (
-	secants16 [8][3]float32
-	secants4  = [4]float32{0.5 / 0.9807852804032304, 0.5 / 0.9238795325112867, 0.5 / 0.8314696123025452, 0.5 / 0.7071067811865476}
-)
+var secants16 [8][3]float32
 
 func init() {
 	f := func(k, n int) float32 { return float32(0.5 / math.Cos(math.Pi*float64(2*k+1)/float64(n))) }

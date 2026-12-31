@@ -9,7 +9,7 @@ The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
 of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
-6.1, fdkaac, faac 1.30, faad and opus-tools. The programs also have to
+6.1, fdkaac, faac 1.30, faad, opus-tools, LAME 3.100 and mpg123. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -21,6 +21,9 @@ start, and to read and write files.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
+- **MP3 encoding speed**: tphakala/go-mp3 is 3 to 4 times as fast. This module tries many ways
+  to encode each frame, as its scores show. On one CPU it is about as fast as LAME.
+- **MP3 with a constant bitrate of 192 kbit/s**: LAME gets a slightly better score.
 - **Opus encoding on one CPU**: tphakala/go-opus, which has assembly, is 10 to 25% faster for
   stereo. For the mono file it is twice as fast, and gets a better score for some music. It has
   only the codec for music and never looks at the sound to choose another one. This module
@@ -150,6 +153,53 @@ target being reached on easy clips.
 | ffmpeg | 3.69 (67) | 4.03 (98) | 4.16 (129) | 4.44 (193) |
 | faac | 3.72 (72) | 4.10 (108) | 4.17 (138) | 4.34 (199) |
 
+## MP3
+
+Decoding of files that LAME made, with 64 kbit/s for each channel:
+
+| MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | **222** | **203** | **213** | **334** |
+| tphakala | 93 | 117 | 123 | 157 |
+| hajimehoshi | 9 | 10 | 11 | 12 |
+| ffmpeg | 23 | 36 | 18 | 8 |
+| mpg123 | 138 | 166 | 131 | 108 |
+
+| MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | **288** | **278** | **334** | **421** |
+| tphakala | 116 | 117 | 123 | 156 |
+| hajimehoshi | 7 | 8 | 9 | 13 |
+| ffmpeg | 18 | 15 | 13 | 5 |
+| mpg123 | 137 | 148 | 151 | 147 |
+
+Encoding at the same rate:
+
+| MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | 8 | 8 | 10 | 18 |
+| tphakala | **24** | **26** | **36** | **72** |
+| ffmpeg | 6 | 6 | 6 | 4 |
+| lame | 7 | 8 | 9 | 2 |
+
+| MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | 14 | 13 | 14 | 27 |
+| tphakala | **25** | **29** | **32** | **73** |
+| ffmpeg | 4 | 3 | 3 | 4 |
+| lame | 8 | 9 | 7 | 2 |
+
+Quality for the same clips as for AAC, and the real rates. "audio" and "lame abr" have an
+average bitrate, the others a constant one. This encoder was tuned with these clips too:
+
+|  | 64 kbit/s | 96 kbit/s | 128 kbit/s | 192 kbit/s |
+|---|---:|---:|---:|---:|
+| **audio** | 4.14 (65) | 4.31 (96) | 4.37 (127) | 4.42 (191) |
+| **audio constant** | 4.01 (65) | 4.25 (97) | 4.32 (129) | 4.37 (194) |
+| lame | 3.56 (65) | 4.15 (97) | 4.29 (129) | 4.40 (194) |
+| lame abr | 3.55 (63) | 4.14 (91) | 4.29 (120) | 4.39 (182) |
+| tphakala | 3.56 (65) | 3.85 (97) | 3.94 (129) | 4.40 (194) |
+
 ## Opus
 
 Decoding of files that opusenc made, with 64 kbit/s for each channel of music:
@@ -254,7 +304,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run 'flac|aac|opus' DIR >/tmp/4.json
+/tmp/bench -cpu 4 -run 'flac|aac|mp3|opus' DIR >/tmp/4.json
 python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
 python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```

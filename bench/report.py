@@ -56,7 +56,7 @@ The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
 of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
-6.1, fdkaac, faac 1.30, faad and opus-tools. The programs also have to
+6.1, fdkaac, faac 1.30, faad, opus-tools, LAME 3.100 and mpg123. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -68,6 +68,9 @@ start, and to read and write files.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
+- **MP3 encoding speed**: tphakala/go-mp3 is 3 to 4 times as fast. This module tries many ways
+  to encode each frame, as its scores show. On one CPU it is about as fast as LAME.
+- **MP3 with a constant bitrate of 192 kbit/s**: LAME gets a slightly better score.
 - **Opus encoding on one CPU**: tphakala/go-opus, which has assembly, is 10 to 25% faster for
   stereo. For the mono file it is twice as fast, and gets a better score for some music. It has
   only the codec for music and never looks at the sound to choose another one. This module
@@ -133,6 +136,20 @@ def scores(kind):
 
 
 scores("aac quality")
+print("""## MP3
+
+Decoding of files that LAME made, with 64 kbit/s for each channel:
+""")
+some = sorted({r["File"] for r in rows if r["Kind"] == "mp3 decode"})
+speeds("mp3 decode", 1, some)
+speeds("mp3 decode", 4, some)
+print("Encoding at the same rate:\n")
+speeds("mp3 encode", 1, some)
+speeds("mp3 encode", 4, some)
+print("""Quality for the same clips as for AAC, and the real rates. "audio" and "lame abr" have an
+average bitrate, the others a constant one. This encoder was tuned with these clips too:
+""")
+scores("mp3 quality")
 print("""## Opus
 
 Decoding of files that opusenc made, with 64 kbit/s for each channel of music:
@@ -180,7 +197,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run 'flac|aac|opus' DIR >/tmp/4.json
+/tmp/bench -cpu 4 -run 'flac|aac|mp3|opus' DIR >/tmp/4.json
 python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
 python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```""")

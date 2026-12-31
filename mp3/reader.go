@@ -1,7 +1,8 @@
 // Package mp3 encodes and decodes MP3 files. It also decodes the older layers 1 and 2 of
 // MPEG audio, whose files often end in .mp2.
 //
-// Reader is for files. Decoder handles single frames, as they are in Matroska and MP4 files.
+// Reader and Writer are for files. Decoder and Encoder handle single frames, as they are in
+// Matroska and MP4 files.
 package mp3
 
 import (
@@ -133,10 +134,12 @@ func NewReader(r io.Reader) (*Reader, error) {
 	}
 	d.first = h
 	d.off -= len(data) // read it again
+	if d.info.exact {
+		d.lead = int64(d.info.front) + filterDelay
+	}
 	if d.info.frames > 0 {
 		d.length = int64(d.info.frames) * int64(h.samples())
 		if d.info.exact {
-			d.lead = int64(d.info.front) + filterDelay
 			d.length = max(0, min(d.length-int64(d.info.front+d.info.back), d.length-d.lead))
 		}
 	}
@@ -403,7 +406,7 @@ func (d *Reader) Next() (*audio.Buffer, error) {
 		b.Pos = f.pos - d.lead
 		lo, hi := int64(0), int64(b.Len())
 		lo = max(lo, d.from-b.Pos)
-		if d.info.exact {
+		if d.info.exact && d.length > 0 {
 			hi = min(hi, d.length-b.Pos)
 			if hi <= 0 {
 				return nil, io.EOF

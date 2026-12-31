@@ -3,6 +3,8 @@ package aac
 import (
 	"math"
 	"sync"
+
+	"github.com/notnil/audio/internal/quant"
 )
 
 // lengths has the bits of codewords with their signs, for the two books of each
@@ -11,7 +13,7 @@ var lengths struct {
 	sync.Once
 	quads [2][81]uint32      // books 1 and 2, then 3 and 4, by absolute values
 	pairs [4][17 * 17]uint32 // books 5 and 6, 7 and 8, 9 and 10, 11 twice
-	steps [256]steps         // for each scale factor
+	steps [256]quant.Step    // for each scale factor
 	scale [121]uint8
 	near  [2*near + 1]float32 // the same for coming from i-near
 }
@@ -52,11 +54,7 @@ func initLengths() {
 		lengths.scale[i] = uint8(c & 31)
 	}
 	for i := range lengths.steps {
-		lengths.steps[i] = steps{
-			up:    float32(math.Exp2(float64(100-i) * 3 / 16)),
-			down:  tables.gain[156+i],
-			slope: float32(math.Exp2(float64(i-100)*3/16) * 4 / 3),
-		}
+		lengths.steps[i] = quant.NewStep(i - 100)
 	}
 	for i := range lengths.near {
 		lengths.near[i] = float32(lengths.scale[60+near-i])
@@ -125,37 +123,6 @@ func escapeBits(v uint) int {
 	return 2*n + 5
 }
 
-// quantize sets q to the values of a band for a scale factor, and returns the
-// largest one and the energy of the error. Root has the fourth roots of the lines.
-func quantize(q []int32, x, power, root []float32, scale int) (most int32, noise float32) {
-	return quantizeBand(q, x, power, root, &lengths.steps[scale&255])
-}
-
-// steps has the factors that quantize a band.
-type steps struct{ up, down, slope float32 }
-
-// quantizeGo handles eight lines at a time, as the vector code does, so that both add
-// up the noise in the same order. For values from 8 up it takes the error for that of
-// the straight line through the value, which is close.
-func quantizeGo(q []int32, x, power, root []float32, k *steps, most int32, sums *[8]float32) (int32, float32) {
-	x, power, root = x[:len(q)], power[:len(q)], root[:len(q)]
-	for i := range q {
-		u := float32(power[i] * k.up)
-		v := min(int32(u+0.4054), 8191)
-		q[i] = v
-		most = max(most, v)
-		var d float32
-		if v < 8 {
-			d = float32(math.Abs(float64(x[i]))) - float32(tables.large[v&7]*k.down)
-		} else {
-			d = float32((u - float32(v)) * float32(root[i]*k.slope))
-		}
-		sums[i&7] += float32(d * d)
-	}
-	s := sums
-	return most, ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
-}
-
 // candidates is how many scale factors are tried for each band.
 const candidates = 16
 
@@ -172,11 +139,8 @@ type choices struct {
 // weight.
 func (c *choices) prepare(l *lines, weight float32) {
 	var q [1024]int32
-	for i, v := range l.spec[:l.start[l.count]] {
-		a := math.Abs(float64(v))
-		r := math.Sqrt(a)
-		l.power[i], l.root[i] = float32(math.Sqrt(a*r)), float32(math.Sqrt(r))
-	}
+	n := l.start[l.count]
+	quant.Prepare(l.power[:n], l.root[:n], l.spec[:n])
 	for b := range l.count {
 		lo, hi := l.start[b], l.start[b+1]
 		x, p, r := l.spec[lo:hi], l.power[lo:hi], l.root[lo:hi]
@@ -210,7 +174,7 @@ func (c *choices) prepare(l *lines, weight float32) {
 		sf = min(max(sf, bottom, 0), 255-candidates)
 		c.low[b] = int16(sf)
 		for i := range candidates {
-			most, noise := quantize(q[lo:hi], x, p, r, sf+i)
+			most, noise := quant.Band(q[lo:hi], x, p, r, &lengths.steps[(sf+i)&255])
 			n, _ := bitsFor(q[lo:hi], int(most))
 			c.bits[b][i], c.noise[b][i] = float32(n), noise/thr
 			if most == 0 {
