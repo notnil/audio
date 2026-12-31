@@ -5,12 +5,17 @@ go 1.27.0
 replace github.com/notnil/audio => ../
 
 require (
+	github.com/go-audio/wav v1.1.0
 	github.com/mewkiz/flac v1.0.14
 	github.com/notnil/audio v0.0.0-00010101000000-000000000000
+	github.com/tphakala/go-audio-resampler v1.9.0
 	github.com/tphakala/go-flac v1.5.0
+	github.com/tphakala/go-wav v1.1.2
 )
 
 require (
+	github.com/go-audio/audio v1.0.0 // indirect
+	github.com/go-audio/riff v1.0.0 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect

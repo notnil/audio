@@ -31,6 +31,8 @@ type result struct {
 	Speed  float64 // bytes of samples per second
 	Allocs uint64  // for each run
 	Bytes  uint64  // allocated in each run
+
+	Quality float64 `json:",omitempty"` // the error in dB
 }
 
 var (
@@ -68,9 +70,15 @@ func measure(kind, name, file string, raw int, fn func() (size int, err error)) 
 	r.Allocs = (after.Mallocs - before.Mallocs) / uint64(runs-1)
 	r.Bytes = (after.TotalAlloc - before.TotalAlloc) / uint64(runs-1)
 	r.Speed = float64(raw) / best.Seconds()
+	emit(r)
+}
+
+func emit(r result) {
 	line, _ := json.Marshal(r)
 	fmt.Println(string(line))
 }
+
+func fatal(v ...any) { log.Fatal(v...) }
 
 func main() {
 	log.SetFlags(0)
@@ -79,6 +87,14 @@ func main() {
 	files, err := filepath.Glob(filepath.Join(flag.Arg(0), "*.wav"))
 	if err != nil || len(files) == 0 {
 		log.Fatal("no WAV files: ", err)
+	}
+	if ok, _ := regexp.MatchString(*only, "resample"); ok {
+		dir, err := os.MkdirTemp("", "bench")
+		if err != nil {
+			log.Fatal(err)
+		}
+		benchResample(dir)
+		os.RemoveAll(dir)
 	}
 	for _, path := range files {
 		data, err := os.ReadFile(path)

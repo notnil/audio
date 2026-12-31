@@ -18,8 +18,8 @@ import (
 	"github.com/notnil/audio/wav"
 )
 
-// readFrom hides the methods of a reader that make some packages faster than they
-// are on files.
+// readSeeker hides the methods of a reader that make some packages faster than
+// they are on files.
 type readSeeker struct{ io.ReadSeeker }
 
 func benchFLAC(name, path string, data []byte) {
@@ -27,13 +27,13 @@ func benchFLAC(name, path string, data []byte) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	encoding, format := r.Encoding(), r.Format()
+	encoding := r.Encoding()
 	src, err := audio.ReadAll(r)
 	if err != nil {
 		log.Fatal(err)
 	}
 	raw := pcm.Append(nil, src, encoding)
-	_ = format
+	benchWAV(name, data, raw, src)
 
 	// All decoders read what the reference encoder makes.
 	tmp, err := os.CreateTemp("", "bench*.flac")
@@ -129,14 +129,14 @@ func fileSize(name string) func() int {
 }
 
 func benchFLACEncode(name, path string, raw []byte, src *audio.Buffer, command func(string, string, func() int, ...string)) {
-	for effort := 1; effort <= 9; effort++ {
+	for _, effort := range []int{1, 3, 5, 7, 9} {
 		measure("flac encode", "audio "+strconv.Itoa(effort), name, len(raw), func() (int, error) {
 			var out bytes.Buffer
 			err := flac.Encode(&out, src, &flac.Options{Effort: effort})
 			return out.Len(), err
 		})
 	}
-	for level := 0; level <= 8; level++ {
+	for _, level := range []int{0, 3, 5, 8} {
 		measure("flac encode", "tphakala -"+strconv.Itoa(level), name, len(raw), func() (int, error) {
 			var out bytes.Buffer
 			err := tphakala.EncodeInterleaved(&out, tphakala.Config{SampleRate: src.SampleRate, Channels: src.Channels, BitDepth: src.Bits, CompressionLevel: level}, raw)
