@@ -8,7 +8,8 @@ column is bold.
 The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
-of, and the usual programs in C: `flac` 1.4.3 and SoX. The programs also have to
+of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
+6.1, fdkaac, faac 1.30 and faad. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -19,6 +20,7 @@ start, and to read and write files.
   archives.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
+- **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
   for some rates.
 - **WAV as bytes**: tphakala/go-wav only copies the bytes of the samples. This
@@ -93,6 +95,55 @@ Sizes for each file:
 | tphakala -8 | 71.73% | 3.71% | 68.25% | 52.24% | 43.76% | 45.66% | 8.69% |
 | flac -8 | 71.90% | 3.94% | 68.41% | 52.49% | 43.51% | 46.28% | 10.59% |
 
+## AAC-LC
+
+Decoding of files that fdkaac made, with 64 kbit/s for each channel:
+
+| MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | **333** | **278** | **326** | **584** |
+| tphakala | 98 | 90 | 96 | 139 |
+| ffmpeg | 39 | 45 | 22 | 9 |
+| faad | 53 | 51 | 50 | 49 |
+
+| MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | **484** | **419** | **477** | **718** |
+| tphakala | 100 | 90 | 95 | 138 |
+| ffmpeg | 25 | 31 | 17 | 8 |
+| faad | 55 | 52 | 51 | 54 |
+
+Encoding at the same rate:
+
+| MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | 12 | 12 | 13 | 22 |
+| tphakala | 8 | 7 | 8 | 20 |
+| ffmpeg | 8 | 7 | 5 | 6 |
+| faac | **36** | **37** | **37** | **37** |
+| fdkaac | 14 | 13 | 14 | 35 |
+
+| MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | 30 | 26 | 30 | 37 |
+| tphakala | 8 | 8 | 8 | 20 |
+| ffmpeg | 6 | 5 | 4 | 4 |
+| faac | **39** | **38** | **37** | **41** |
+| fdkaac | 14 | 13 | 13 | 38 |
+
+Quality is that which ViSQOL, a model of hearing, gives to 12 clips of music, speech and
+clicks: 5 is the best. Such a model is not a listening test, and the encoder here was
+tuned with the same clips. In parentheses are the real rates in kbit/s, without the
+target being reached on easy clips.
+
+|  | 64 kbit/s | 96 kbit/s | 128 kbit/s | 192 kbit/s |
+|---|---:|---:|---:|---:|
+| **audio** | 4.11 (66) | 4.26 (97) | 4.33 (129) | 4.36 (188) |
+| tphakala | 4.05 (64) | 4.13 (94) | 4.30 (123) | 4.44 (182) |
+| fdkaac | 3.89 (66) | 4.11 (98) | 4.23 (130) | 4.38 (194) |
+| ffmpeg | 3.69 (67) | 4.03 (98) | 4.16 (129) | 4.44 (193) |
+| faac | 3.72 (72) | 4.10 (108) | 4.17 (138) | 4.34 (199) |
+
 ## Resampling
 
 Speed is how many seconds of stereo are converted in a second of one CPU. The error is
@@ -137,6 +188,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run flac DIR >/tmp/4.json
-python3 report.py /tmp/1.json /tmp/4.json >../BENCHMARKS.md
+/tmp/bench -cpu 4 -run 'flac|aac' DIR >/tmp/4.json
+python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
+python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```

@@ -55,7 +55,8 @@ column is bold.
 The recordings are from the [test files for FLAC
 decoders](https://github.com/ietf-wg-cellar/flac-test-files), cut to 20 seconds or
 less by `bench/corpus.sh`. The rivals are the fastest packages for Go that we know
-of, and the usual programs in C: `flac` 1.4.3 and SoX. The programs also have to
+of, and the usual programs in C: `flac` 1.4.3, SoX, FFmpeg
+6.1, fdkaac, faac 1.30 and faad. The programs also have to
 start, and to read and write files.
 
 ## Where others win
@@ -66,6 +67,7 @@ start, and to read and write files.
   archives.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
+- **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
 - **Resampling at the best quality**: `sox -v` is more exact than `Best`, and faster
   for some rates.
 - **WAV as bytes**: tphakala/go-wav only copies the bytes of the samples. This
@@ -94,6 +96,31 @@ for impl, d in one.items():
 table(["", "Size", "MB/s, 1 CPU", "MB/s, 4 CPUs"], lines)
 print("Sizes for each file:\n")
 table([""] + files, [[label(i)] + [f"{d[f]['Size'] / d[f]['Raw']:.2%}" for f in files] for i, d in one.items()])
+print("""## AAC-LC
+
+Decoding of files that fdkaac made, with 64 kbit/s for each channel:
+""")
+some = sorted({r["File"] for r in rows if r["Kind"] == "aac decode"})
+speeds("aac decode", 1, some)
+speeds("aac decode", 4, some)
+print("Encoding at the same rate:\n")
+speeds("aac encode", 1, some)
+speeds("aac encode", 4, some)
+print("""Quality is that which ViSQOL, a model of hearing, gives to 12 clips of music, speech and
+clicks: 5 is the best. Such a model is not a listening test, and the encoder here was
+tuned with the same clips. In parentheses are the real rates in kbit/s, without the
+target being reached on easy clips.
+""")
+found = [r for r in rows if r["Kind"] == "aac quality"]
+targets = list(dict.fromkeys(r["File"] for r in found))
+lines = []
+for impl in dict.fromkeys(r["Name"] for r in found):
+    cells = []
+    for t in targets:
+        part = [r for r in found if r["Name"] == impl and r["File"] == t]
+        cells.append(f'{statistics.mean(r["Quality"] for r in part):.2f} ({statistics.mean(r["Rate"] for r in part) / 1000:.0f})')
+    lines.append([label(impl)] + cells)
+table([""] + targets, lines)
 print("""## Resampling
 
 Speed is how many seconds of stereo are converted in a second of one CPU. The error is
@@ -123,6 +150,7 @@ bench/corpus.sh FILES DIR
 cd bench
 GOEXPERIMENT=simd go build -o /tmp/bench .
 /tmp/bench DIR >/tmp/1.json
-/tmp/bench -cpu 4 -run flac DIR >/tmp/4.json
-python3 report.py /tmp/1.json /tmp/4.json >../BENCHMARKS.md
+/tmp/bench -cpu 4 -run 'flac|aac' DIR >/tmp/4.json
+python3 quality.py /tmp/bench FILES CLIPS >/tmp/q.json
+python3 report.py /tmp/1.json /tmp/4.json /tmp/q.json >../BENCHMARKS.md
 ```""")

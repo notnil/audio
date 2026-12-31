@@ -38,6 +38,8 @@ type result struct {
 var (
 	cpus     = flag.Int("cpu", 1, "number of CPUs")
 	duration = flag.Duration("time", 300*time.Millisecond, "how long to run each test")
+	encoder  = flag.String("encode", "", "only encode a WAV file to an AAC file, with audio or tphakala")
+	rate     = flag.Int("rate", 128000, "bits per second for -encode")
 	only     = flag.String("run", "", "regular expression for the kind, name and file")
 )
 
@@ -84,6 +86,12 @@ func main() {
 	log.SetFlags(0)
 	flag.Parse()
 	runtime.GOMAXPROCS(*cpus)
+	if *encoder != "" {
+		if err := encodeFile(*encoder, flag.Arg(0), flag.Arg(1), *rate); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	files, err := filepath.Glob(filepath.Join(flag.Arg(0), "*.wav"))
 	if err != nil || len(files) == 0 {
 		log.Fatal("no WAV files: ", err)

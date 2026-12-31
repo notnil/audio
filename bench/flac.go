@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
-	"strings"
 
 	mewkiz "github.com/mewkiz/flac"
 	tphakala "github.com/tphakala/go-flac/pcm"
@@ -104,18 +103,21 @@ func benchFLAC(name, path string, data []byte) {
 			}
 		}
 	})
-	command := func(kind, impl string, size func() int, args ...string) {
-		measure(kind, impl, name, len(raw), func() (int, error) {
-			if *cpus == 1 {
-				args = append([]string{"taskset", "-c", "0"}, strings.Split(strings.TrimPrefix(strings.Join(args, "\x00"), "taskset\x00-c\x000\x00"), "\x00")...)
-			}
-			err := exec.Command(args[0], args[1:]...).Run()
-			return size(), err
-		})
-	}
-	command("flac decode with MD5", "flac", func() int { return len(file) }, "flac", "-s", "-d", "-f", "-o", "/dev/null", tmp.Name())
+	command("flac decode with MD5", "flac", name, len(raw), func() int { return len(file) }, "flac", "-s", "-d", "-f", "-o", "/dev/null", tmp.Name())
 
-	benchFLACEncode(name, path, raw, src, command)
+	benchFLACEncode(name, path, raw, src)
+	benchAAC(name, path, src)
+}
+
+// command measures a program. It may only use the first CPU if the others here do.
+func command(kind, impl, name string, raw int, size func() int, args ...string) {
+	if *cpus == 1 {
+		args = append([]string{"taskset", "-c", "0"}, args...)
+	}
+	measure(kind, impl, name, raw, func() (int, error) {
+		err := exec.Command(args[0], args[1:]...).Run()
+		return size(), err
+	})
 }
 
 func fileSize(name string) func() int {
@@ -128,7 +130,7 @@ func fileSize(name string) func() int {
 	}
 }
 
-func benchFLACEncode(name, path string, raw []byte, src *audio.Buffer, command func(string, string, func() int, ...string)) {
+func benchFLACEncode(name, path string, raw []byte, src *audio.Buffer) {
 	for _, effort := range []int{1, 3, 5, 7, 9} {
 		measure("flac encode", "audio "+strconv.Itoa(effort), name, len(raw), func() (int, error) {
 			var out bytes.Buffer
@@ -143,7 +145,7 @@ func benchFLACEncode(name, path string, raw []byte, src *audio.Buffer, command f
 			return out.Len(), err
 		})
 		out := path + ".tmp"
-		command("flac encode", "flac -"+strconv.Itoa(level), fileSize(out), "flac", "-s", "-f", "-"+strconv.Itoa(level), "-o", out, path)
+		command("flac encode", "flac -"+strconv.Itoa(level), name, len(raw), fileSize(out), "flac", "-s", "-f", "-"+strconv.Itoa(level), "-o", out, path)
 		os.Remove(out)
 	}
 }

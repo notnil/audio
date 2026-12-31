@@ -9,12 +9,13 @@ standard library.
 | Package | What it does | Not supported |
 |---|---|---|
 | `audio` | samples, channel layouts, conversion between integers and floats, dither, mixing to other layouts | |
+| `aac` | reads and writes AAC-LC: packets for MP4 and Matroska files, and ADTS files; up to 8 channels, 7 to 96 kHz | HE-AAC (only its AAC-LC core is decoded), Main, LTP and SSR profiles, coupling channels, LATM |
 | `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5 | FLAC in Ogg; cue sheets are skipped |
 | `wav` | reads and writes WAV, RF64 and BW64: 8 to 32 bits, 32 and 64-bit floats, A-law and mu-law, tags | ADPCM and other compressed samples |
 | `pcm` | samples as bytes, for sound devices and other packages | |
 | `resample` | changes the sample rate | |
 
-AAC, Opus, MP3 and Vorbis are planned.
+Opus, MP3 and Vorbis are planned.
 
 ## Install
 
@@ -76,6 +77,22 @@ return w.Close()
 To write another sample rate, put `resample.NewReader(r, 48000, nil)` between them.
 The [examples](example_test.go) have all of it.
 
+## AAC in other files
+
+MP4 and Matroska files hold packets of AAC without headers. `aac.NewDecoder` takes the
+configuration from the file and then decodes packets. `aac.NewEncoder` makes them:
+
+```go
+enc, err := aac.NewEncoder(b.Format, &aac.Options{Bitrate: 128000})
+if err != nil {
+	return err
+}
+config := enc.Config() // the AudioSpecificConfig for the header of the file
+packets, err := enc.Encode(b)
+```
+
+The first `aac.Delay` samples come before the sound.
+
 ## Speed
 
 On CD audio, one CPU:
@@ -89,7 +106,11 @@ Over all test files, the FLAC encoder at its default effort runs at 148 MB/s and
 files of 42.0% of the original size. `flac -5` runs at 82 MB/s for 42.8%, and `flac -8` at
 46 MB/s for 42.5%. The best of tphakala/go-flac is 98 MB/s for 42.0%.
 
-Both also use several CPUs, which makes them about twice as fast on four. Others win in
+AAC decoding on one CPU is about three times as fast as in tphakala/go-aac. The encoder
+is about 1.5 times as fast as that of go-aac. In a model of hearing it has the best score
+of five encoders from 64 to 128 kbit/s for stereo, but not at 192 kbit/s.
+
+All of these also use several CPUs, which makes them about twice as fast on four. Others win in
 some places, such as FLAC with six channels and resampling at the highest quality:
 [BENCHMARKS.md](BENCHMARKS.md) has all of it.
 
@@ -99,12 +120,15 @@ some places, such as FLAC with six channels and resampling at the highest qualit
   are read as they should be: samples match the MD5 sums that are
   in them, and only two of the deliberately faulty files give errors.
 - The reference decoder accepts what the FLAC encoder writes at all efforts.
+- AAC decodes to the same samples as in FFmpeg, up to rounding, for files from three
+  encoders, and FFmpeg does so for files from this one.
 - Decoding A-law and mu-law gives the same samples as FFmpeg.
 - Output does not depend on vector instructions or the number of goroutines.
-- The decoders and the FLAC encoder are fuzzed.
+- The decoders and encoders of FLAC and AAC, and the WAV reader, are fuzzed.
 
 To run the official files, set `FLAC_TEST_FILES` to a clone of their repository.
 
 ## License
 
-Apache 2.0; see [LICENSE](LICENSE).
+Apache 2.0; see [LICENSE](LICENSE). AAC is covered by patents in some countries, and this
+license does not include any rights to them.

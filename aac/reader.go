@@ -1,7 +1,7 @@
-// Package aac decodes AAC-LC, the codec of most MP4 files.
+// Package aac encodes and decodes AAC-LC, the codec of most MP4 files.
 //
-// Decoder takes packets as they are in MP4 and Matroska files. Reader reads ADTS
-// files, whose names end in .aac.
+// Decoder and Encoder handle packets as they are in MP4 and Matroska files. Reader
+// and Writer are for ADTS files, whose names end in .aac.
 package aac
 
 import (
