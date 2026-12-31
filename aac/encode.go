@@ -296,7 +296,7 @@ func (e *Encoder) sequence(f *encFrame, at int) {
 func (e *Encoder) attack(s *elementState, kind *element, ch, at int) bool {
 	found := false
 	for i := range kind.channels() {
-		a := s.attack[i].find(e.pcm[e.order[ch+i]][at+512:][:1024])
+		a := s.attack[i].find(e.pcm[e.order[ch+i]][at+512-8:][:1024+8])
 		found = found || a && kind.kind != idLFE
 	}
 	return found

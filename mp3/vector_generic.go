@@ -22,11 +22,6 @@ func deepen(depths *[5][allGains]float32, costs *[allGains]float32, from, step, 
 func addTo(dst, x []float32)                         { addToGo(dst, x) }
 func ramp(dst []float32, first, slope, most float32) { rampGo(dst, first, slope, most, 0) }
 func lowestSums(dst, a, b []float32, add float32)    { lowestSumsGo(dst, a, b, add) }
-func loudness(x []float32) float32                   { return loudnessGo(x) }
-func measure(power, root []float32) (sum, peak, form float32) {
-	return measureGo(power, root, &[3][8]float32{})
-}
-func energy(x []float32) float32 { return energyGo(x, &[8]float32{}) }
 func addSizes(curve *[16]float32, at, width, value, least float32) {
 	addSizesGo(curve, at, width, value, least)
 }

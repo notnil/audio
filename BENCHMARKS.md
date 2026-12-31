@@ -23,8 +23,7 @@ start, and to read and write files.
 - **Memory for Apple Lossless**: mycophonic/saprobe-alac makes about 60 to 80 allocations when it
   decodes a file, this module 100 to 250.
 - **HE-AAC v2 on several CPUs**: this module uses only one for that.
-- **AAC encoding speed on one CPU**: faac is 1.3 to 2.8 times as fast, with lower scores, and fdkaac a
-  little faster for mono.
+- **AAC encoding of stereo on one CPU**: faac is 1.8 times as fast, with lower scores.
 - **Memory for AAC**: gen2brain/aac makes about 50 to 110 allocations when it decodes a file, this
   module several hundred.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
@@ -204,18 +203,18 @@ Encoding of AAC-LC with 64 kbit/s for each channel:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 15 | 15 | 14 | 28 |
-| tphakala | 9 | 9 | 8 | 20 |
+| **audio** | 22 | 21 | 21 | **60** |
+| tphakala | 8 | 8 | 8 | 21 |
 | ffmpeg | 9 | 7 | 5 | 6 |
-| faac | **39** | **41** | **37** | **37** |
-| fdkaac | 16 | 15 | 14 | 33 |
+| faac | **38** | **39** | **39** | 38 |
+| fdkaac | 15 | 14 | 14 | 37 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 40 | **39** | **43** | **46** |
-| tphakala | 8 | 8 | 9 | 21 |
-| ffmpeg | 7 | 6 | 5 | 6 |
-| faac | **40** | 38 | 39 | 41 |
+| **audio** | **67** | **65** | **63** | **122** |
+| tphakala | 8 | 8 | 8 | 20 |
+| ffmpeg | 7 | 6 | 4 | 5 |
+| faac | 39 | 39 | 39 | 41 |
 | fdkaac | 15 | 14 | 14 | 38 |
 
 Quality is that which ViSQOL, a model of hearing, gives to 12 clips of music, speech and

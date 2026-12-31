@@ -38,19 +38,70 @@ func addTo(dst, src []float32, v float32) {
 	addToGo(dst, src, v)
 }
 
-func lowest(x []float32) float32 {
-	if !avx2 || len(x) < 8 {
-		return lowestGo(x, never)
+// smallest returns the smallest number of a vector.
+func smallest(v archsimd.Float32x8) float32 {
+	x := v.GetLo().Min(v.GetHi())
+	x = x.Min(x.ConcatPermuteScalars(2, 3, 0, 1, x))
+	return x.Min(x.ConcatPermuteScalars(1, 0, 3, 2, x)).GetElem(0)
+}
+
+func lowest(x *[candidates]float32) float32 {
+	if !avx2 {
+		return lowestGo(x)
 	}
-	least := archsimd.LoadFloat32x8(x)
-	for len(x) >= 8 {
-		least = least.Min(archsimd.LoadFloat32x8(x))
-		x = x[8:]
-	}
-	var t [8]float32
-	least.StoreArray(&t)
+	v := smallest(archsimd.LoadFloat32x8(x[:8]).Min(archsimd.LoadFloat32x8(x[8:])))
 	archsimd.ClearAVXUpperBits()
-	return lowestGo(x, lowestGo(t[:], never))
+	return v
+}
+
+func nearest(cost, more *[24]float32) (float32, int) {
+	if !avx2 {
+		return nearestGo(cost, more)
+	}
+	var sums [24]float32
+	a := archsimd.LoadFloat32x8(cost[:8]).Add(archsimd.LoadFloat32x8(more[:8]))
+	b := archsimd.LoadFloat32x8(cost[8:16]).Add(archsimd.LoadFloat32x8(more[8:16]))
+	c := archsimd.LoadFloat32x8(cost[16:]).Add(archsimd.LoadFloat32x8(more[16:]))
+	a.Store(sums[:8])
+	b.Store(sums[8:16])
+	c.Store(sums[16:])
+	v := smallest(a.Min(b).Min(c))
+	archsimd.ClearAVXUpperBits()
+	i := 0
+	for i < 23 && sums[i] != v {
+		i++
+	}
+	return v, i
+}
+
+func autocorrelate(x []float32) (r [9]float32) {
+	if !avx2 {
+		return autocorrelateGo(x)
+	}
+	var s [9]archsimd.Float32x8
+	for ; len(x) >= 16; x = x[8:] {
+		p := (*[16]float32)(x)
+		v := archsimd.LoadFloat32x8(p[8:16])
+		s[0] = s[0].Add(v.Mul(v))
+		s[1] = s[1].Add(v.Mul(archsimd.LoadFloat32x8(p[7:15])))
+		s[2] = s[2].Add(v.Mul(archsimd.LoadFloat32x8(p[6:14])))
+		s[3] = s[3].Add(v.Mul(archsimd.LoadFloat32x8(p[5:13])))
+		s[4] = s[4].Add(v.Mul(archsimd.LoadFloat32x8(p[4:12])))
+		s[5] = s[5].Add(v.Mul(archsimd.LoadFloat32x8(p[3:11])))
+		s[6] = s[6].Add(v.Mul(archsimd.LoadFloat32x8(p[2:10])))
+		s[7] = s[7].Add(v.Mul(archsimd.LoadFloat32x8(p[1:9])))
+		s[8] = s[8].Add(v.Mul(archsimd.LoadFloat32x8(p[0:8])))
+	}
+	var t [9][8]float32
+	for k := range s {
+		s[k].StoreArray(&t[k])
+	}
+	archsimd.ClearAVXUpperBits()
+	for k := range t {
+		s := &t[k]
+		r[k] = ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
+	}
+	return r
 }
 
 func relax(next *[candidates]float32, cost *[candidates + 2*near]float32, bits, noise *[candidates]float32, weight, far float32) {
@@ -60,7 +111,7 @@ func relax(next *[candidates]float32, cost *[candidates + 2*near]float32, bits, 
 	}
 	b0 := archsimd.BroadcastFloat32x8(far)
 	b1 := b0
-	for d := range &lengths.near {
+	for d := range lengths.near[:2*near+1] {
 		n := archsimd.BroadcastFloat32x8(lengths.near[d])
 		b0 = b0.Min(archsimd.LoadFloat32x8(cost[d : d+8]).Add(n))
 		b1 = b1.Min(archsimd.LoadFloat32x8(cost[d+8 : d+16]).Add(n))

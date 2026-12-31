@@ -15,7 +15,9 @@ var lengths struct {
 	pairs [4][17 * 17]uint32 // books 5 and 6, 7 and 8, 9 and 10, 11 twice
 	steps [256]quant.Step    // for each scale factor
 	scale [121]uint8
-	near  [2*near + 1]float32 // the same for coming from i-near
+	near  [24]float32  // the same for coming from i-near, and never behind those
+	from  [121]float32 // and from i-60
+	far   float32      // the smallest one for a larger difference
 }
 
 func initLengths() {
@@ -56,8 +58,20 @@ func initLengths() {
 	for i := range lengths.steps {
 		lengths.steps[i] = quant.NewStep(i - 100)
 	}
+	for i := range lengths.from {
+		lengths.from[i] = float32(lengths.scale[120-i])
+	}
+	lengths.far = never
+	for i, v := range lengths.scale {
+		if i < 60-near || i > 60+near {
+			lengths.far = min(lengths.far, float32(v))
+		}
+	}
 	for i := range lengths.near {
-		lengths.near[i] = float32(lengths.scale[60+near-i])
+		lengths.near[i] = never
+		if i <= 2*near {
+			lengths.near[i] = float32(lengths.scale[60+near-i])
+		}
 	}
 }
 
@@ -147,30 +161,23 @@ func (c *choices) prepare(l *lines, weight float32) {
 		thr := l.thr[b]
 		c.zero[b] = l.en[b] / thr * hole
 		c.hiss[b] = l.hiss[b]
-		var peak float32
-		for _, v := range p {
-			peak = max(peak, v)
-		}
+		_, peak, form := quant.Measure(p, r)
 		if peak < 0.5 {
 			c.low[b] = -1
 			continue
 		}
 		// The noise of a step s is about s²/12 at small values, more at larger ones.
-		var form float32
-		for i := range p {
-			form += float32(r[i] * r[i])
-		}
 		// E = (4/3)²·step^(3/2)·|x|^(1/2)/12 for each line, with step = 2^((sf-100)/4)
 		// A bit less for each of n lines makes noise 4 times as loud, so at the best
 		// place it is near n/(2·ln 2·weight).
 		want := min(float64(thr)*float64(hi-lo)/1.39/float64(weight), float64(l.en[b]))
-		step := math.Pow(want*6.75/float64(form), 2./3)
-		sf := 100 + int(math.Round(4*math.Log2(step))) - candidates/2
+		sf := 100 + int(math.Round(4*2./3*math.Log2(want*6.75/float64(form)))) - candidates/2
 		// All lines become zero above this one.
-		top := 100 + int(math.Ceil(16./3*math.Log2(float64(peak)/0.5946)))
+		loud := math.Log2(float64(peak))
+		top := 100 + int(math.Ceil(16./3*(loud+0.75)))
 		sf = min(sf, top-candidates)
 		// Values have a limit.
-		bottom := 100 + int(math.Ceil(16./3*math.Log2(float64(peak)/8190)))
+		bottom := 100 + int(math.Ceil(16./3*(loud-12.99965)))
 		sf = min(max(sf, bottom, 0), 255-candidates)
 		c.low[b] = int16(sf)
 		for i := range candidates {
@@ -207,7 +214,7 @@ const never = 1e30
 type searcher struct {
 	costs [121][256 + 2*near]float32 // before each band, by the last scale factor
 	start [121]float32               // before each band, if no scale factor was used
-	far   [120]float32               // the most that reaching a scale factor costs
+	least [120]float32               // the smallest of the costs
 }
 
 // farBits is about the size of a large difference.
@@ -236,23 +243,28 @@ func (c *choices) search(m *searcher, out *[120]int16, count int, weight float32
 		m.costs[0][i] = never
 	}
 	m.start[0] = 0
+	least := float32(never) // of the costs
 	for b := range count {
 		cost, next := m.costs[b][:whole], m.costs[b+1][:whole]
 		skip := c.skip(b, weight)
 		start := m.start[b]
 		m.start[b+1] = start + skip
 		addTo(next, cost, skip)
+		before := least
+		least += skip
 		if c.low[b] < 0 {
 			continue
 		}
 		// The best for each candidate: from near ones, or from the start or any.
 		at := int(c.low[b]) - lo
 		far := start
-		if v := lowest(cost) + farBits; v < far {
+		if v := before + farBits; v < far {
 			far = v
 		}
-		m.far[b] = far
-		relax((*[candidates]float32)(next[near+at:]), (*[candidates + 2*near]float32)(cost[at:]), &c.bits[b], &c.noise[b], weight, far)
+		m.least[b] = before
+		new := (*[candidates]float32)(next[near+at:])
+		relax(new, (*[candidates + 2*near]float32)(cost[at:]), &c.bits[b], &c.noise[b], weight, far)
+		least = min(least, lowest(new))
 	}
 	// Go back along the best way, looking for where it came from.
 	best, state := m.start[count], -1
@@ -276,15 +288,17 @@ func (c *choices) search(m *searcher, out *[120]int16, count int, weight float32
 		}
 		last = state
 		best, from := m.start[b], -1
-		try := func(lo, hi int) {
-			for p := lo; p < hi; p++ {
-				if v := cost[p] + float32(lengths.scale[state-p+60]); v < best {
-					best, from = v, p
+		if v, i := nearest((*[24]float32)(m.costs[b][state:]), &lengths.near); v < best {
+			best, from = v, state-near+i
+		}
+		if best > m.least[b]+lengths.far {
+			try := func(lo, hi int) {
+				if lo < hi {
+					if v, i := cheapest(cost[lo:hi], lengths.from[lo-state+60:], best); i >= 0 {
+						best, from = v, lo+i
+					}
 				}
 			}
-		}
-		try(max(0, state-near), min(size, state+near+1))
-		if best > m.far[b]-farBits {
 			try(max(0, state-60), max(0, state-near))
 			try(min(size, state+near+1), min(size, state+61))
 		}
@@ -314,7 +328,7 @@ func addToGo(dst, src []float32, v float32) {
 func relaxGo(next *[candidates]float32, cost *[candidates + 2*near]float32, bits, noise *[candidates]float32, weight, far float32) {
 	for i := range next {
 		best := far
-		for d, n := range &lengths.near {
+		for d, n := range lengths.near[:2*near+1] {
 			if v := cost[i+d] + n; v < best {
 				best = v
 			}
@@ -326,11 +340,27 @@ func relaxGo(next *[candidates]float32, cost *[candidates + 2*near]float32, bits
 	}
 }
 
-func lowestGo(x []float32, least float32) float32 {
+func lowestGo(x *[candidates]float32) float32 {
+	least := x[0]
 	for _, v := range x {
-		if v < least {
-			least = v
-		}
+		least = min(least, v)
 	}
 	return least
+}
+
+// cheapest returns the smallest sum of cost and more, and the first place where it is, or -1 if
+// none is below best.
+func cheapest(cost, more []float32, best float32) (float32, int) {
+	from := -1
+	for i, v := range cost {
+		if v += more[i]; v < best {
+			best, from = v, i
+		}
+	}
+	return best, from
+}
+
+// nearestGo returns the smallest sum of cost and more, and the first place where it is.
+func nearestGo(cost, more *[24]float32) (float32, int) {
+	return cheapest(cost[:], more[:], 2*never)
 }

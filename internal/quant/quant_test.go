@@ -38,3 +38,23 @@ func TestBand(t *testing.T) {
 		}
 	}
 }
+
+func TestSums(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	for n := 0; n <= 200; n++ {
+		x, y := make([]float32, n), make([]float32, n)
+		for i := range x {
+			x[i], y[i] = float32(r.NormFloat64()), float32(r.NormFloat64())
+		}
+		a0, a1, a2 := measureGo(x, y, &[3][8]float32{})
+		if b0, b1, b2 := Measure(x, y); a0 != b0 || a1 != b1 || a2 != b2 {
+			t.Fatal("Measure", n)
+		}
+		if energyGo(x, &[8]float32{}) != Energy(x) {
+			t.Fatal("Energy", n)
+		}
+		if n >= 8 && n%8 == 0 && loudnessGo(x) != Loudness(x) {
+			t.Fatal("Loudness", n)
+		}
+	}
+}

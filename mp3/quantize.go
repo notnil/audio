@@ -32,7 +32,7 @@ type lineup struct {
 
 func (l *lineup) energies() {
 	for b := range l.bands {
-		l.en[b] = energy(l.x[l.layout.starts[b]:l.layout.starts[b+1]])
+		l.en[b] = quant.Energy(l.x[l.layout.starts[b]:l.layout.starts[b+1]])
 	}
 }
 
@@ -58,7 +58,7 @@ func (l *lineup) guess(curve *rate.Curve) {
 	quant.Prepare(l.power[:n], l.root[:n], l.x[:n])
 	for b := range l.bands {
 		lo, hi := l.layout.starts[b], l.layout.starts[b+1]
-		sum, peak, form := measure(l.power[lo:hi], l.root[lo:hi])
+		sum, peak, form := quant.Measure(l.power[lo:hi], l.root[lo:hi])
 		l.peak[b], l.form[b] = peak, form
 		if sum < 1e-6 {
 			continue
@@ -137,27 +137,6 @@ func (c *choices) prepare(l *lineup, weight float32) {
 			c.bits[b][i] = float32(width*k[0]) + float32(float32(ones[i])*k[1]) + float32(float32(sums[i])*k[2])
 		}
 	}
-}
-
-// measureGo returns the sum and the peak of power, and the sum of the squares of root. The
-// parts of the results from vectors come first.
-func measureGo(power, root []float32, s *[3][8]float32) (sum, peak, form float32) {
-	root = root[:len(power)]
-	for i, v := range power {
-		s[0][i&7] += v
-		s[1][i&7] = max(s[1][i&7], v)
-		s[2][i&7] += float32(root[i] * root[i])
-	}
-	m := &s[1]
-	return addUp(&s[0]), max(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]), addUp(&s[2])
-}
-
-// energyGo returns the sum of squares.
-func energyGo(x []float32, s *[8]float32) float32 {
-	for i, v := range x {
-		s[i&7] += float32(v * v)
-	}
-	return addUp(s)
 }
 
 // stepParts has the parts of gainSteps, each beside those of the next gains.

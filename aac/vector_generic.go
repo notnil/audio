@@ -5,7 +5,9 @@ package aac
 func midSide(l, r []float32)              { midSideGo(l, r) }
 func addTo(dst, src []float32, v float32) { addToGo(dst, src, v) }
 
-func lowest(x []float32) float32 { return lowestGo(x, never) }
+func lowest(x *[candidates]float32) float32          { return lowestGo(x) }
+func nearest(cost, more *[24]float32) (float32, int) { return nearestGo(cost, more) }
+func autocorrelate(x []float32) [9]float32           { return autocorrelateGo(x) }
 
 func relax(next *[candidates]float32, cost *[candidates + 2*near]float32, bits, noise *[candidates]float32, weight, far float32) {
 	relaxGo(next, cost, bits, noise, weight, far)

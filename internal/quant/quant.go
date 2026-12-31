@@ -61,6 +61,54 @@ func bandGo(q []int32, x, power, root []float32, k *Step, most int32, sums *[8]f
 		}
 		sums[i&7] += float32(d * d)
 	}
-	s := sums
-	return most, ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
+	return most, addUp(sums)
+}
+
+// highPass is a filter that leaves high frequencies: a difference from the sample before, with
+// what is left of earlier ones fading.
+var highPass = func() (t [9]float32) {
+	for i, v := 0, 0.7548; i < 8; i, v = i+1, v*0.5095 {
+		t[i] += float32(v)
+		t[i+1] -= float32(v)
+	}
+	return t
+}()
+
+// loudnessGo returns the energy of the high frequencies in x. Its first 8 samples only count for
+// those after them, and the number of the others is a multiple of 8.
+func loudnessGo(x []float32) float32 {
+	var sums [8]float32
+	for i := 8; i < len(x); i++ {
+		var y float32
+		for k, w := range &highPass {
+			y += float32(x[i-k] * w)
+		}
+		sums[i&7] += float32(y * y)
+	}
+	return addUp(&sums)
+}
+
+// measureGo returns the sum and the peak of power, and the sum of the squares of root. The
+// parts of the results from vectors come first.
+func measureGo(power, root []float32, s *[3][8]float32) (sum, peak, form float32) {
+	root = root[:len(power)]
+	for i, v := range power {
+		s[0][i&7] += v
+		s[1][i&7] = max(s[1][i&7], v)
+		s[2][i&7] += float32(root[i] * root[i])
+	}
+	m := &s[1]
+	return addUp(&s[0]), max(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]), addUp(&s[2])
+}
+
+// energyGo returns the sum of squares.
+func energyGo(x []float32, s *[8]float32) float32 {
+	for i, v := range x {
+		s[i&7] += float32(v * v)
+	}
+	return addUp(s)
+}
+
+func addUp(s *[8]float32) float32 {
+	return ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
 }
