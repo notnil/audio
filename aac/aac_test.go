@@ -272,10 +272,6 @@ func BenchmarkDecode(b *testing.B) {
 // goroutines.
 func TestDamagedPackets(t *testing.T) {
 	data := bytes.Repeat(read(t, "testdata/fdk.aac"), 8)
-	r, err := NewReader(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
 	rnd := rand.New(rand.NewPCG(3, 4))
 	for at, i := 0, 0; at+7 < len(data); i++ {
 		size := int(data[at+3]&3)<<11 | int(data[at+4])<<3 | int(data[at+5])>>5
@@ -293,7 +289,8 @@ func TestDamagedPackets(t *testing.T) {
 	var want []result
 	errs := 0
 	for _, workers := range []int{1, 2, 5} {
-		if r, err = NewReader(bytes.NewReader(data)); err != nil {
+		r, err := NewReader(bytes.NewReader(data))
+		if err != nil {
 			t.Fatal(err)
 		}
 		r.Workers = workers

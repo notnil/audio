@@ -9,6 +9,7 @@ func stereo16([]byte, []int32, []int32, int) int     { return 0 }
 func fromMono16([]int32, []byte, int) int            { return 0 }
 func fromStereo16([]int32, []int32, []byte, int) int { return 0 }
 func stereo32([]byte, []int32, []int32, int) int     { return 0 }
+func surround16([]byte, [][]int32, int) int          { return 0 }
 func fromStereo32([]int32, []int32, []byte, int) int { return 0 }
 
 // stereo24 returns how many samples it has written.

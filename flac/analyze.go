@@ -74,13 +74,11 @@ func levinson(r []float64, coefs *[maxOrder][maxOrder]float64, errs *[maxOrder +
 }
 
 // expectedBits estimates the size of a residual from its energy, for samples
-// whose distribution is that of Laplace.
+// whose distribution is that of Laplace. What every sample takes anyway is left out, so it can be
+// negative.
 func expectedBits(energy float64, n int) float64 {
 	v := energy * (0.5 * math.Ln2 * math.Ln2) / float64(n)
-	if v <= 1 {
-		return 0
-	}
-	return 0.5 * log2(v) * float64(n)
+	return 0.5 * log2(max(v, 1./16)) * float64(n)
 }
 
 // log2 is a fast logarithm that has the same result on all processors.
@@ -134,6 +132,26 @@ func coefBits(size uint, n int) uint {
 		return 14
 	}
 	return 15
+}
+
+// raise returns a higher precision for a predictor if that should save more bits than it takes. The
+// samples have an energy, of which the exact predictor leaves some.
+func raise(c []float64, precision uint, energy, left float64, n int) uint {
+	largest := 0.0
+	for _, v := range c {
+		largest = max(largest, math.Abs(v))
+	}
+	_, exp := math.Frexp(largest)
+	best, least := precision, math.Inf(1)
+	for p := precision; p <= 15; p++ {
+		// Rounding a coefficient adds an error with the energy of the samples times its square.
+		shift := min(int(p)-1-exp, 15)
+		noise := float64(energy*float64(len(c))) * math.Ldexp(1./12, -2*shift)
+		if bits := 0.5*float64(n)*log2(1+noise/left) + float64(len(c)*int(p)); bits < least {
+			best, least = p, bits
+		}
+	}
+	return best
 }
 
 // predictGo writes the differences between the samples from order on and their
