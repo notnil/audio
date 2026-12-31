@@ -290,12 +290,16 @@ var synthesisWindow [16][32]float32
 
 func init() {
 	for i := range 512 {
-		w := window[min(i, 512-i)]
-		if i>>6&1 != 0 {
-			w = -w
-		}
-		synthesisWindow[i>>5][i&31] = float32(w) / 65536
+		synthesisWindow[i>>5][i&31] = synthesisValue(i)
 	}
+}
+
+func synthesisValue(i int) float32 {
+	w := window[min(i, 512-i)]
+	if i>>6&1 != 0 {
+		w = -w
+	}
+	return float32(w) / 65536
 }
 
 // foldGo adds up what the history has for 32 samples.

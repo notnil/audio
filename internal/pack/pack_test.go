@@ -9,7 +9,7 @@ import (
 
 func TestRoundTrip(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(1, 2))
-	for channels := 1; channels <= 5; channels++ {
+	for channels := 1; channels <= 8; channels++ {
 		for size := 1; size <= 4; size++ {
 			for _, shift := range []int{0, 1, 4, 7} {
 				for _, n := range []int{0, 1, 7, 8, 9, 16, 17, 100} {

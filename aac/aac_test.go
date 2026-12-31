@@ -267,3 +267,62 @@ func BenchmarkDecode(b *testing.B) {
 	}
 	b.ReportMetric(float64(n)/44100*float64(b.N)/b.Elapsed().Seconds(), "xrealtime")
 }
+
+// TestDamagedPackets checks that the frames after damaged ones do not depend on the number of
+// goroutines.
+func TestDamagedPackets(t *testing.T) {
+	data := bytes.Repeat(read(t, "testdata/fdk.aac"), 8)
+	rnd := rand.New(rand.NewPCG(3, 4))
+	for at, i := 0, 0; at+7 < len(data); i++ {
+		size := int(data[at+3]&3)<<11 | int(data[at+4])<<3 | int(data[at+5])>>5
+		if i%32 >= 29 || rnd.IntN(8) == 0 { // often at the end of a batch
+			for range 20 {
+				data[at+9+rnd.IntN(size-9)] ^= byte(1 + rnd.IntN(255))
+			}
+		}
+		at += size
+	}
+	type result struct {
+		b   *audio.Buffer
+		err bool
+	}
+	var want []result
+	errs := 0
+	for _, workers := range []int{1, 2, 5} {
+		r, err := NewReader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Workers = workers
+		var got []result
+		for {
+			b, err := r.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				got = append(got, result{nil, true})
+				errs++
+				continue
+			}
+			got = append(got, result{b.Clone(), false})
+		}
+		if want == nil {
+			want = got
+		}
+		if len(got) != len(want) {
+			t.Fatal(len(got), len(want))
+		}
+		for i := range got {
+			if got[i].err != want[i].err {
+				t.Fatalf("%d goroutines: another error for frame %d", workers, i)
+			}
+			if !got[i].err {
+				equal(t, got[i].b, want[i].b)
+			}
+		}
+	}
+	if errs == 0 {
+		t.Error("nothing was damaged")
+	}
+}

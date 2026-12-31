@@ -170,7 +170,7 @@ func TestSame(t *testing.T) {
 	}
 	// Other processors fuse operations on floating point numbers. A change of the
 	// encoder that changes its output needs another value here.
-	const want = "09909bc71b8363b9"
+	const want = "9cefe4077a913cc8"
 	if got := fmt.Sprintf("%x", hash.Sum(nil)[:8]); got != want && !testing.Short() && (runtime.GOARCH == "amd64" || runtime.GOARCH == "386") {
 		t.Errorf("the output has changed: its hash is %s", got)
 	}
@@ -503,10 +503,6 @@ func TestKernels(t *testing.T) {
 		applyWindow(flat[lead:], x[:n], win)
 		applyWindowGo(flat2[lead:], x[:n], win)
 		same("applyWindow", flat, flat2)
-		r1, r2 := make([]float64, order+1), make([]float64, order+1)
-		correlate(r1, flat, lead)
-		correlateGo(r2, flat, lead)
-		same("correlate", r1, r2)
 
 		var bw bitWriter
 		bw.put(1, 1)

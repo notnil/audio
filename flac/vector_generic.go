@@ -9,7 +9,6 @@ func restore(a, b *predictor) { restoreGo(a, b) }
 func join(a, b []int32, mode byte) { joinGo(a, b, mode) }
 
 func applyWindow(dst []float64, x []int32, w []float64) { applyWindowGo(dst, x, w) }
-func correlate(r, x []float64, before int)              { correlateGo(r, x, before) }
 func predict(dst, x, coefs []int32, shift, size uint)   { predictGo(dst, x, coefs, shift) }
 func fixedSums(x []int32, _ uint) [5]uint64             { return fixedSumsGo(x) }
 func foldShiftSums(dst []uint64, res []int32, size, order int, k uint) {

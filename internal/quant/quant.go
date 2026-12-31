@@ -7,8 +7,8 @@ import "math"
 // Most is the largest value.
 const Most = 8191
 
-// small has the numbers up to 7 to the power of 4/3.
-var small = func() (t [8]float32) {
+// Small has the numbers up to 7 to the power of 4/3.
+var Small = func() (t [8]float32) {
 	for i := range t {
 		t[i] = float32(math.Pow(float64(i), 4./3))
 	}
@@ -27,16 +27,21 @@ func NewStep(quarters int) Step {
 	}
 }
 
-// Prepare sets power to the absolute values of x to the power of 3/4, and root to their fourth
-// roots.
-func Prepare(power, root, x []float32) {
+// Parts returns what values to the power of 3/4 are multiplied with to quantize them, what those to the power of
+// 4/3 are multiplied with, and the slope of the result, which counts times the fourth root.
+func (s Step) Parts() (up, down, slope float32) { return s.up, s.down, s.slope }
+
+// prepareGo takes tiny numbers for a larger one, as those with few digits are slow.
+func prepareGo(power, root, x []float32) {
 	power, root = power[:len(x)], root[:len(x)]
 	for i, v := range x {
-		a := math.Abs(float64(v))
-		r := math.Sqrt(a)
-		power[i], root[i] = float32(math.Sqrt(a*r)), float32(math.Sqrt(r))
+		a := max(float32(math.Abs(float64(v))), tiny)
+		r := float32(math.Sqrt(float64(a)))
+		power[i], root[i] = float32(math.Sqrt(float64(float32(a*r)))), float32(math.Sqrt(float64(r)))
 	}
 }
+
+const tiny = 1e-20
 
 // bandGo handles eight lines at a time, as the vector code does, so that both add
 // up the noise in the same order. For values from 8 up it takes the error for that of
@@ -50,7 +55,7 @@ func bandGo(q []int32, x, power, root []float32, k *Step, most int32, sums *[8]f
 		most = max(most, v)
 		var d float32
 		if v < 8 {
-			d = float32(math.Abs(float64(x[i]))) - float32(small[v&7]*k.down)
+			d = float32(math.Abs(float64(x[i]))) - float32(Small[v&7]*k.down)
 		} else {
 			d = float32((u - float32(v)) * float32(root[i]*k.slope))
 		}

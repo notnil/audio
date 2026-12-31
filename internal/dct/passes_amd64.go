@@ -32,8 +32,8 @@ func pass2AVX2(dr, di, sr, si []float32, t *pass) {
 	}
 	for g := 1; g < m; g++ {
 		pdr, pdi = unsafe.Add(pdr, 1*to), unsafe.Add(pdi, 1*to)
-		w := (*[2]float32)(t.roots[g*2:])
-		wr1, wi1 := archsimd.BroadcastFloat32x8(w[0]), archsimd.BroadcastFloat32x8(w[1])
+		w := (*[16]float32)(t.wide[g*16:])
+		wr1, wi1 := archsimd.LoadFloat32x8(w[0:8]), archsimd.LoadFloat32x8(w[8:16])
 		for range s / 8 {
 			ar0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psr, 0*from)))
 			ai0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psi, 0*from)))
@@ -100,9 +100,9 @@ func pass3AVX2(dr, di, sr, si []float32, t *pass) {
 	}
 	for g := 1; g < m; g++ {
 		pdr, pdi = unsafe.Add(pdr, 2*to), unsafe.Add(pdi, 2*to)
-		w := (*[4]float32)(t.roots[g*4:])
-		wr1, wi1 := archsimd.BroadcastFloat32x8(w[0]), archsimd.BroadcastFloat32x8(w[1])
-		wr2, wi2 := archsimd.BroadcastFloat32x8(w[2]), archsimd.BroadcastFloat32x8(w[3])
+		w := (*[32]float32)(t.wide[g*32:])
+		wr1, wi1 := archsimd.LoadFloat32x8(w[0:8]), archsimd.LoadFloat32x8(w[8:16])
+		wr2, wi2 := archsimd.LoadFloat32x8(w[16:24]), archsimd.LoadFloat32x8(w[24:32])
 		for range s / 8 {
 			ar0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psr, 0*from)))
 			ai0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psi, 0*from)))
@@ -193,10 +193,10 @@ func pass4AVX2(dr, di, sr, si []float32, t *pass) {
 	}
 	for g := 1; g < m; g++ {
 		pdr, pdi = unsafe.Add(pdr, 3*to), unsafe.Add(pdi, 3*to)
-		w := (*[6]float32)(t.roots[g*6:])
-		wr1, wi1 := archsimd.BroadcastFloat32x8(w[0]), archsimd.BroadcastFloat32x8(w[1])
-		wr2, wi2 := archsimd.BroadcastFloat32x8(w[2]), archsimd.BroadcastFloat32x8(w[3])
-		wr3, wi3 := archsimd.BroadcastFloat32x8(w[4]), archsimd.BroadcastFloat32x8(w[5])
+		w := (*[48]float32)(t.wide[g*48:])
+		wr1, wi1 := archsimd.LoadFloat32x8(w[0:8]), archsimd.LoadFloat32x8(w[8:16])
+		wr2, wi2 := archsimd.LoadFloat32x8(w[16:24]), archsimd.LoadFloat32x8(w[24:32])
+		wr3, wi3 := archsimd.LoadFloat32x8(w[32:40]), archsimd.LoadFloat32x8(w[40:48])
 		for range s / 8 {
 			ar0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psr, 0*from)))
 			ai0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psi, 0*from)))
@@ -337,11 +337,11 @@ func pass5AVX2(dr, di, sr, si []float32, t *pass) {
 	}
 	for g := 1; g < m; g++ {
 		pdr, pdi = unsafe.Add(pdr, 4*to), unsafe.Add(pdi, 4*to)
-		w := (*[8]float32)(t.roots[g*8:])
-		wr1, wi1 := archsimd.BroadcastFloat32x8(w[0]), archsimd.BroadcastFloat32x8(w[1])
-		wr2, wi2 := archsimd.BroadcastFloat32x8(w[2]), archsimd.BroadcastFloat32x8(w[3])
-		wr3, wi3 := archsimd.BroadcastFloat32x8(w[4]), archsimd.BroadcastFloat32x8(w[5])
-		wr4, wi4 := archsimd.BroadcastFloat32x8(w[6]), archsimd.BroadcastFloat32x8(w[7])
+		w := (*[64]float32)(t.wide[g*64:])
+		wr1, wi1 := archsimd.LoadFloat32x8(w[0:8]), archsimd.LoadFloat32x8(w[8:16])
+		wr2, wi2 := archsimd.LoadFloat32x8(w[16:24]), archsimd.LoadFloat32x8(w[24:32])
+		wr3, wi3 := archsimd.LoadFloat32x8(w[32:40]), archsimd.LoadFloat32x8(w[40:48])
+		wr4, wi4 := archsimd.LoadFloat32x8(w[48:56]), archsimd.LoadFloat32x8(w[56:64])
 		for range s / 8 {
 			ar0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psr, 0*from)))
 			ai0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psi, 0*from)))
@@ -541,14 +541,14 @@ func pass8AVX2(dr, di, sr, si []float32, t *pass) {
 	}
 	for g := 1; g < m; g++ {
 		pdr, pdi = unsafe.Add(pdr, 7*to), unsafe.Add(pdi, 7*to)
-		w := (*[14]float32)(t.roots[g*14:])
-		wr1, wi1 := archsimd.BroadcastFloat32x8(w[0]), archsimd.BroadcastFloat32x8(w[1])
-		wr2, wi2 := archsimd.BroadcastFloat32x8(w[2]), archsimd.BroadcastFloat32x8(w[3])
-		wr3, wi3 := archsimd.BroadcastFloat32x8(w[4]), archsimd.BroadcastFloat32x8(w[5])
-		wr4, wi4 := archsimd.BroadcastFloat32x8(w[6]), archsimd.BroadcastFloat32x8(w[7])
-		wr5, wi5 := archsimd.BroadcastFloat32x8(w[8]), archsimd.BroadcastFloat32x8(w[9])
-		wr6, wi6 := archsimd.BroadcastFloat32x8(w[10]), archsimd.BroadcastFloat32x8(w[11])
-		wr7, wi7 := archsimd.BroadcastFloat32x8(w[12]), archsimd.BroadcastFloat32x8(w[13])
+		w := (*[112]float32)(t.wide[g*112:])
+		wr1, wi1 := archsimd.LoadFloat32x8(w[0:8]), archsimd.LoadFloat32x8(w[8:16])
+		wr2, wi2 := archsimd.LoadFloat32x8(w[16:24]), archsimd.LoadFloat32x8(w[24:32])
+		wr3, wi3 := archsimd.LoadFloat32x8(w[32:40]), archsimd.LoadFloat32x8(w[40:48])
+		wr4, wi4 := archsimd.LoadFloat32x8(w[48:56]), archsimd.LoadFloat32x8(w[56:64])
+		wr5, wi5 := archsimd.LoadFloat32x8(w[64:72]), archsimd.LoadFloat32x8(w[72:80])
+		wr6, wi6 := archsimd.LoadFloat32x8(w[80:88]), archsimd.LoadFloat32x8(w[88:96])
+		wr7, wi7 := archsimd.LoadFloat32x8(w[96:104]), archsimd.LoadFloat32x8(w[104:112])
 		for range s / 8 {
 			ar0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psr, 0*from)))
 			ai0 := archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(psi, 0*from)))

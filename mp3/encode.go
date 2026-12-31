@@ -210,9 +210,11 @@ func (e *Encoder) Encode(b *audio.Buffer) ([][]byte, error) {
 	for i := range e.pcm {
 		n := len(e.pcm[i])
 		e.pcm[i] = append(e.pcm[i], b.Float[i]...)
-		for j, v := range e.pcm[i][n:] {
-			if !(v > -100 && v < 100) {
-				e.pcm[i][n+j] = 0 // not a sound
+		if b.Bits == 0 && b != &e.float {
+			for j, v := range e.pcm[i][n:] {
+				if !(v > -100 && v < 100) {
+					e.pcm[i][n+j] = 0 // not a sound
+				}
 			}
 		}
 	}
@@ -285,10 +287,13 @@ func (e *Encoder) batch(at, n int) {
 		}
 	}
 	all := n*granules + 1
-	par.Each((all-first)*channels, e.workers, func(i int) {
-		c, g := i%channels, i/channels+first
-		x, rows := e.pcm[c][at+lines*g:], e.rows[c][18*g:][:18]
-		for _, t := range [3]int{0, 8, 10} { // some of them twice
+	const together = 4 // granules have 9 times 8 rows
+	par.Each((all-first+together-1)/together*channels, e.workers, func(i int) {
+		c, g := i%channels, i/channels*together+first
+		n := 18 * min(together, all-g)
+		x, rows := e.pcm[c][at+lines*g:], e.rows[c][18*g:][:n]
+		for t := 0; t < n; t += 8 {
+			t := min(t, n-8) // some of them twice
 			split(x[32*t:], (*[8][32]float32)(rows[t:]))
 		}
 		turn(rows)
@@ -321,7 +326,7 @@ func (e *Encoder) kind(at int) int {
 		found := false
 		for c, x := range e.pcm {
 			// The middle of the 36 times of a granule.
-			if e.attack[c].find(x[at+544:][:lines]) {
+			if e.attack[c].find(x[at+544-8:][:lines+8]) {
 				found = true
 			}
 		}
@@ -410,7 +415,7 @@ func needs(l, r *lineup) (apart, together float64) {
 			es += float32(s * s)
 		}
 		t := min(l.thr[b], r.thr[b])
-		need := func(e, t float32) float64 { return float64(hi-lo) * math.Log2(1+float64(e/t)) }
+		need := func(e, t float32) float64 { return float64(hi-lo) * float64(log2(1+e/t)) }
 		apart += need(l.en[b], l.thr[b]) + need(r.en[b], r.thr[b])
 		together += need(em/2, t) + need(es/2, t)
 	}

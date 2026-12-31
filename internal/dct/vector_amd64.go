@@ -2,7 +2,10 @@
 
 package dct
 
-import "simd/archsimd"
+import (
+	"simd/archsimd"
+	"unsafe"
+)
 
 var avx2 = archsimd.X86.AVX2()
 
@@ -27,20 +30,25 @@ func (t *pass) run(dr, di, sr, si []float32) {
 
 // transpose stores eight vectors as columns.
 func transpose(dst *[64]float32, a, b, c, d, e, f, g, h archsimd.Float32x8) {
+	spread(unsafe.Pointer(dst), 32, a, b, c, d, e, f, g, h)
+}
+
+// spread stores eight vectors as columns of rows that are step bytes apart.
+func spread(dst unsafe.Pointer, step int, a, b, c, d, e, f, g, h archsimd.Float32x8) {
 	a, b = a.ConcatPermuteScalarsGrouped(0, 1, 4, 5, b), a.ConcatPermuteScalarsGrouped(2, 3, 6, 7, b)
 	c, d = c.ConcatPermuteScalarsGrouped(0, 1, 4, 5, d), c.ConcatPermuteScalarsGrouped(2, 3, 6, 7, d)
 	e, f = e.ConcatPermuteScalarsGrouped(0, 1, 4, 5, f), e.ConcatPermuteScalarsGrouped(2, 3, 6, 7, f)
 	g, h = g.ConcatPermuteScalarsGrouped(0, 1, 4, 5, h), g.ConcatPermuteScalarsGrouped(2, 3, 6, 7, h)
 	a, c, i, j := a.ConcatPermuteScalarsGrouped(0, 2, 4, 6, c), a.ConcatPermuteScalarsGrouped(1, 3, 5, 7, c), b.ConcatPermuteScalarsGrouped(0, 2, 4, 6, d), b.ConcatPermuteScalarsGrouped(1, 3, 5, 7, d)
 	e, g, k, l := e.ConcatPermuteScalarsGrouped(0, 2, 4, 6, g), e.ConcatPermuteScalarsGrouped(1, 3, 5, 7, g), f.ConcatPermuteScalarsGrouped(0, 2, 4, 6, h), f.ConcatPermuteScalarsGrouped(1, 3, 5, 7, h)
-	a.ConcatPermute128Scalars(0, 2, e).StoreArray((*[8]float32)(dst[0:]))
-	c.ConcatPermute128Scalars(0, 2, g).StoreArray((*[8]float32)(dst[8:]))
-	i.ConcatPermute128Scalars(0, 2, k).StoreArray((*[8]float32)(dst[16:]))
-	j.ConcatPermute128Scalars(0, 2, l).StoreArray((*[8]float32)(dst[24:]))
-	a.ConcatPermute128Scalars(1, 3, e).StoreArray((*[8]float32)(dst[32:]))
-	c.ConcatPermute128Scalars(1, 3, g).StoreArray((*[8]float32)(dst[40:]))
-	i.ConcatPermute128Scalars(1, 3, k).StoreArray((*[8]float32)(dst[48:]))
-	j.ConcatPermute128Scalars(1, 3, l).StoreArray((*[8]float32)(dst[56:]))
+	a.ConcatPermute128Scalars(0, 2, e).StoreArray((*[8]float32)(unsafe.Add(dst, 0*step)))
+	c.ConcatPermute128Scalars(0, 2, g).StoreArray((*[8]float32)(unsafe.Add(dst, 1*step)))
+	i.ConcatPermute128Scalars(0, 2, k).StoreArray((*[8]float32)(unsafe.Add(dst, 2*step)))
+	j.ConcatPermute128Scalars(0, 2, l).StoreArray((*[8]float32)(unsafe.Add(dst, 3*step)))
+	a.ConcatPermute128Scalars(1, 3, e).StoreArray((*[8]float32)(unsafe.Add(dst, 4*step)))
+	c.ConcatPermute128Scalars(1, 3, g).StoreArray((*[8]float32)(unsafe.Add(dst, 5*step)))
+	i.ConcatPermute128Scalars(1, 3, k).StoreArray((*[8]float32)(unsafe.Add(dst, 6*step)))
+	j.ConcatPermute128Scalars(1, 3, l).StoreArray((*[8]float32)(unsafe.Add(dst, 7*step)))
 }
 
 var (
@@ -57,14 +65,14 @@ func (p *Plan) before(re, im, src []float32) {
 	im, src, cos, sin := im[:n], src[:2*n], p.cos[:n], p.sin[:n]
 	fwd, bwd := archsimd.LoadUint32x8Array(&even), archsimd.LoadUint32x8Array(&backward)
 	i := 0
+	from, pc, ps, pr, pi := unsafe.Pointer(&src[0]), unsafe.Pointer(&cos[0]), unsafe.Pointer(&sin[0]), unsafe.Pointer(&re[0]), unsafe.Pointer(&im[0])
 	for ; i+8 <= n; i += 8 {
-		x, y := (*[16]float32)(src[2*i:]), (*[16]float32)(src[2*n-16-2*i:])
-		a := archsimd.LoadFloat32x8(x[:8]).ConcatPermuteScalarsGrouped(0, 2, 4, 6, archsimd.LoadFloat32x8(x[8:])).Permute(fwd)
+		a := load8(from, 2*i).ConcatPermuteScalarsGrouped(0, 2, 4, 6, load8(from, 2*i+8)).Permute(fwd)
 		// The last of the odd ones comes first.
-		b := archsimd.LoadFloat32x8(y[:8]).ConcatPermuteScalarsGrouped(1, 3, 5, 7, archsimd.LoadFloat32x8(y[8:])).Permute(bwd)
-		c, s := archsimd.LoadFloat32x8Array((*[8]float32)(cos[i:])), archsimd.LoadFloat32x8Array((*[8]float32)(sin[i:]))
-		a.Mul(c).Add(b.Mul(s)).StoreArray((*[8]float32)(re[i:]))
-		b.Mul(c).Sub(a.Mul(s)).StoreArray((*[8]float32)(im[i:]))
+		b := load8(from, 2*n-16-2*i).ConcatPermuteScalarsGrouped(1, 3, 5, 7, load8(from, 2*n-8-2*i)).Permute(bwd)
+		c, s := load8(pc, i), load8(ps, i)
+		store8(a.Mul(c).Add(b.Mul(s)), pr, i)
+		store8(b.Mul(c).Sub(a.Mul(s)), pi, i)
 	}
 	archsimd.ClearAVXUpperBits()
 	p.beforeGo(re, im, src, i)

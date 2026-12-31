@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/notnil/audio"
+	"github.com/notnil/audio/internal/lpc"
 )
 
 // settings is what an effort stands for.
@@ -53,6 +54,9 @@ type subframe struct {
 	res       []int32
 }
 
+// silent takes the place of the parameter for a partition of zeros, which is stored as numbers of no bits.
+const silent = 0xff
+
 // ricePlan is how to split a residual into partitions.
 type ricePlan struct {
 	order  int
@@ -77,6 +81,7 @@ type signal struct {
 	errs     [maxOrder + 1]float64
 	fixed    [5]uint64
 	estimate float64
+	sounding int // samples from the first to the last one that is not zero
 }
 
 // encoder compresses blocks. Each goroutine has its own.
@@ -318,21 +323,26 @@ func (e *encoder) analyze(s *signal) {
 		s.estimate = float64(s.size)
 		return
 	}
+	from, to := 0, n
+	for s.x[from] == 0 {
+		from++
+	}
+	for s.x[to-1] == 0 {
+		to--
+	}
+	n = to - from // zeros at the ends take almost no bits
+	s.sounding = n
 	s.fixed = fixedSums(s.x, s.size)
 	least := math.Inf(1)
 	for _, v := range s.fixed {
 		// The mean of the absolute values gives the parameter of the codes.
-		b := 0.0
-		if m := float64(v) * math.Ln2 / float64(n); m > 1 {
-			b = log2(m) * float64(n)
-		}
-		least = min(least, b)
+		least = min(least, log2(max(float64(v)*math.Ln2/float64(n), 1./4))*float64(n))
 	}
 	s.orders = 0
 	if len(e.windows) > 0 {
 		s.orders = e.predictors(s.x, 0, &s.coefs, &s.errs)
-		if o := bestOrder(s, n); o > 0 {
-			least = min(least, expectedBits(s.errs[o], n)+float64(o)*float64(coefBits(s.size, n)))
+		if o := bestOrder(s); o > 0 {
+			least = min(least, expectedBits(s.errs[o], n)+float64(o)*float64(coefBits(s.size, len(s.x))))
 		}
 	}
 	s.estimate = least + 1.5*float64(n)
@@ -345,7 +355,7 @@ func (e *encoder) predictors(x []int32, w int, coefs *[maxOrder][maxOrder]float6
 	applyWindow(flat[lead:][:len(x)], x, e.windows[w])
 	order := min(e.order, len(x)-1)
 	var r [maxOrder + 1]float64
-	correlate(r[:order+1], flat, lead)
+	lpc.Correlate(r[:order+1], flat, lead)
 	if r[0] == 0 {
 		return 0
 	}
@@ -354,8 +364,8 @@ func (e *encoder) predictors(x []int32, w int, coefs *[maxOrder][maxOrder]float6
 	return levinson(r[:order+1], coefs, errs)
 }
 
-func bestOrder(s *signal, n int) int {
-	return bestOf(&s.errs, s.orders, n, float64(coefBits(s.size, n)+s.size), nil)
+func bestOrder(s *signal) int {
+	return bestOf(&s.errs, s.orders, s.sounding, float64(coefBits(s.size, len(s.x))+s.size), nil)
 }
 
 // bestOf returns the order with the smallest expected size. Used orders are left
@@ -366,7 +376,7 @@ func bestOf(errs *[maxOrder + 1]float64, orders, n int, perOrder float64, used *
 		if used != nil && used[o] {
 			continue
 		}
-		if b := expectedBits(errs[o], n-o) + float64(o)*perOrder; b < least {
+		if b := expectedBits(errs[o], max(n-o, 1)) + float64(o)*perOrder; b < least {
 			best, least = o, b
 		}
 	}
@@ -405,12 +415,13 @@ func (e *encoder) compress(s *signal) {
 		}
 		var used [maxOrder + 1]bool
 		for range e.tries {
-			o := bestOf(errs, orders, n, float64(precision+s.size), &used)
+			o := bestOf(errs, orders, s.sounding, float64(precision+s.size), &used)
 			if o == 0 {
 				break
 			}
 			used[o] = true
-			e.tryLPC(s, coefs[o-1][:o], precision)
+			c := coefs[o-1][:o]
+			e.tryLPC(s, c, raise(c, precision, errs[0], errs[o], s.sounding))
 		}
 	}
 	if e.precisions && b.kind == kindLPC {
@@ -449,12 +460,12 @@ func (e *encoder) tryFixed(s *signal) {
 			order = i
 		}
 	}
-	n := len(s.x)
+	n := s.sounding
 	if len(e.windows) > 0 {
 		// Skip it if another predictor will be much better.
-		if o := bestOrder(s, n); o > 0 {
+		if o := bestOrder(s); o > 0 {
 			m := float64(s.fixed[order]) * math.Ln2 / float64(n)
-			if m > 1 && log2(m)*float64(n) > 1.03*expectedBits(s.errs[o], n)+float64(o)*float64(coefBits(s.size, n))+200 {
+			if log2(max(m, 1./4))*float64(n) > 1.03*expectedBits(s.errs[o], n)+float64(o)*float64(coefBits(s.size, len(s.x)))+200 {
 				return
 			}
 		}
@@ -552,6 +563,9 @@ func (e *encoder) plan1(res []int32, order int) {
 			}
 			if k > 14 {
 				plan.wide = true
+			}
+			if sum == 0 && m > 5 {
+				k, cost = silent, 5
 			}
 			plan.params[i] = uint8(k)
 			plan.cost += cost + 4
@@ -742,8 +756,13 @@ func (e *encoder) writeSignal(s *signal) {
 	part := len(s.x) >> r.order
 	for i, k := range r.params[:1<<r.order] {
 		hi := (i + 1) * part
-		w.put(uint64(k), size)
-		w.rice(b.res[lo:hi], uint(k))
+		if k == silent {
+			w.put(1<<size-1, size)
+			w.put(0, 5)
+		} else {
+			w.put(uint64(k), size)
+			w.rice(b.res[lo:hi], uint(k))
+		}
 		lo = hi
 	}
 }

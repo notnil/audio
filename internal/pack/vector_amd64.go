@@ -162,3 +162,33 @@ func fromStereo32(l, r []int32, src []byte, shift int) int {
 	archsimd.ClearAVXUpperBits()
 	return i
 }
+
+// surround16 is for six channels of 16 bits.
+func surround16(dst []byte, src [][]int32, shift int) int {
+	if !avx2 {
+		return 0
+	}
+	n := len(src[0])
+	a0, a1, b0, b1, c0, c1 := src[0][:n], src[1][:n], src[2][:n], src[3][:n], src[4][:n], src[5][:n]
+	sh := archsimd.BroadcastUint32x8(uint32(shift))
+	mask := archsimd.BroadcastInt32x8(0xffff)
+	// Pairs of channels take 32 bits, and those of a sample come behind each other. These bring
+	// them to their places in each of three vectors.
+	pa := archsimd.LoadUint32x8Array(&[8]uint32{0, 3, 6, 1, 4, 7, 2, 5})
+	pb := archsimd.LoadUint32x8Array(&[8]uint32{5, 0, 3, 6, 1, 4, 7, 2})
+	pc := archsimd.LoadUint32x8Array(&[8]uint32{2, 5, 0, 3, 6, 1, 4, 7})
+	turn := archsimd.LoadUint32x8Array(&[8]uint32{1, 2, 3, 1, 2, 3, 1, 2})
+	first, second := turn.Equal(archsimd.BroadcastUint32x8(1)), turn.Equal(archsimd.BroadcastUint32x8(2))
+	i := 0
+	for ; i+8 <= n; i += 8 {
+		a := archsimd.LoadInt32x8(a0[i:]).ShiftLeft(sh).And(mask).Or(archsimd.LoadInt32x8(a1[i:]).ShiftLeft(sh).ShiftAllLeft(16)).Permute(pa)
+		b := archsimd.LoadInt32x8(b0[i:]).ShiftLeft(sh).And(mask).Or(archsimd.LoadInt32x8(b1[i:]).ShiftLeft(sh).ShiftAllLeft(16)).Permute(pb)
+		c := archsimd.LoadInt32x8(c0[i:]).ShiftLeft(sh).And(mask).Or(archsimd.LoadInt32x8(c1[i:]).ShiftLeft(sh).ShiftAllLeft(16)).Permute(pc)
+		to := dst[12*i:][:96]
+		a.IfElse(first, b.IfElse(second, c)).AsUint8x32().Store(to)
+		c.IfElse(first, a.IfElse(second, b)).AsUint8x32().Store(to[32:])
+		b.IfElse(first, c.IfElse(second, a)).AsUint8x32().Store(to[64:])
+	}
+	archsimd.ClearAVXUpperBits()
+	return i
+}

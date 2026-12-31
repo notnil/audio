@@ -16,7 +16,7 @@ func Band(q []int32, x, power, root []float32, k *Step) (int32, float32) {
 	up, down, slope := archsimd.BroadcastFloat32x8(k.up), archsimd.BroadcastFloat32x8(k.down), archsimd.BroadcastFloat32x8(k.slope)
 	round, top := archsimd.BroadcastFloat32x8(0.4054), archsimd.BroadcastInt32x8(Most)
 	abs, seven := archsimd.BroadcastUint32x8(1<<31-1), archsimd.BroadcastInt32x8(7)
-	small := archsimd.LoadFloat32x8Array(&small)
+	small := archsimd.LoadFloat32x8Array(&Small)
 	var sum archsimd.Float32x8
 	var most archsimd.Int32x8
 	n := len(q)
@@ -39,4 +39,22 @@ func Band(q []int32, x, power, root []float32, k *Step) (int32, float32) {
 	archsimd.ClearAVXUpperBits()
 	big := max(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7])
 	return bandGo(q[i:], x[i:], power[i:], root[i:], k, big, &sums)
+}
+
+// Prepare sets power to the absolute values of x to the power of 3/4, and root to their fourth
+// roots.
+func Prepare(power, root, x []float32) {
+	i := 0
+	if avx2 && len(x) >= 8 {
+		power, root = power[:len(x)], root[:len(x)]
+		abs, least := archsimd.BroadcastUint32x8(1<<31-1), archsimd.BroadcastFloat32x8(tiny)
+		for ; i+8 <= len(x); i += 8 {
+			a := archsimd.LoadFloat32x8(x[i:]).ToBits().And(abs).BitsToFloat32().Max(least)
+			r := a.Sqrt()
+			a.Mul(r).Sqrt().Store(power[i:])
+			r.Sqrt().Store(root[i:])
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	prepareGo(power[i:], root[i:], x[i:])
 }

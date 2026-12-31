@@ -41,25 +41,6 @@ func applyWindowGo(dst []float64, x []int32, w []float64) {
 	}
 }
 
-// correlateGo sets r[lag] to the sum of x[i]*x[i-lag]. It adds up in four parts,
-// as the vector code does, since the order changes the rounding. The samples start
-// behind a number of zeros, which is larger than the largest lag.
-func correlateGo(r []float64, x []float64, before int) {
-	n := (len(x) - before) &^ 3
-	for lag := range r {
-		var s [4]float64
-		a := x[before : before+n]
-		b := x[before-lag:][:n]
-		for i := 0; i+4 <= len(a); i += 4 {
-			s[0] += float64(a[i] * b[i])
-			s[1] += float64(a[i+1] * b[i+1])
-			s[2] += float64(a[i+2] * b[i+2])
-			s[3] += float64(a[i+3] * b[i+3])
-		}
-		r[lag] = s[0] + s[2] + (s[1] + s[3])
-	}
-}
-
 // levinson finds the predictors of all orders up to len(r)-1 from the
 // correlation. The one of order n is in coefs[n-1], and errs[n] is what remains
 // of the energy r[0]. It returns the largest order that makes sense.
@@ -93,13 +74,11 @@ func levinson(r []float64, coefs *[maxOrder][maxOrder]float64, errs *[maxOrder +
 }
 
 // expectedBits estimates the size of a residual from its energy, for samples
-// whose distribution is that of Laplace.
+// whose distribution is that of Laplace. What every sample takes anyway is left out, so it can be
+// negative.
 func expectedBits(energy float64, n int) float64 {
 	v := energy * (0.5 * math.Ln2 * math.Ln2) / float64(n)
-	if v <= 1 {
-		return 0
-	}
-	return 0.5 * log2(v) * float64(n)
+	return 0.5 * log2(max(v, 1./16)) * float64(n)
 }
 
 // log2 is a fast logarithm that has the same result on all processors.
@@ -153,6 +132,26 @@ func coefBits(size uint, n int) uint {
 		return 14
 	}
 	return 15
+}
+
+// raise returns a higher precision for a predictor if that should save more bits than it takes. The
+// samples have an energy, of which the exact predictor leaves some.
+func raise(c []float64, precision uint, energy, left float64, n int) uint {
+	largest := 0.0
+	for _, v := range c {
+		largest = max(largest, math.Abs(v))
+	}
+	_, exp := math.Frexp(largest)
+	best, least := precision, math.Inf(1)
+	for p := precision; p <= 15; p++ {
+		// Rounding a coefficient adds an error with the energy of the samples times its square.
+		shift := min(int(p)-1-exp, 15)
+		noise := float64(energy*float64(len(c))) * math.Ldexp(1./12, -2*shift)
+		if bits := 0.5*float64(n)*log2(1+noise/left) + float64(len(c)*int(p)); bits < least {
+			best, least = p, bits
+		}
+	}
+	return best
 }
 
 // predictGo writes the differences between the samples from order on and their

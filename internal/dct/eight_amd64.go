@@ -2,41 +2,54 @@
 
 package dct
 
-import "simd/archsimd"
+import (
+	"simd/archsimd"
+	"unsafe"
+)
 
-func (p *Plan) beforeEight(re, im, src []float32, back bool) {
+func load8(p unsafe.Pointer, i int) archsimd.Float32x8 {
+	return archsimd.LoadFloat32x8Array((*[8]float32)(unsafe.Add(p, 4*i)))
+}
+
+func store8(v archsimd.Float32x8, p unsafe.Pointer, i int) {
+	v.StoreArray((*[8]float32)(unsafe.Add(p, 4*i)))
+}
+
+func (e *Eight) before(re, im, src []float32, back bool) {
 	if !avx2 {
-		p.beforeEightGo(re, im, src, back)
+		e.p.beforeEightGo(re, im, src, back)
 		return
 	}
-	n := len(p.cos)
-	sin := p.sin[:n]
-	for i, c := range p.cos {
-		c, s := archsimd.BroadcastFloat32x8(c), archsimd.BroadcastFloat32x8(sin[i])
-		a := archsimd.LoadFloat32x8Array((*[8]float32)(src[16*i:]))
-		b := archsimd.LoadFloat32x8Array((*[8]float32)(src[8*(2*n-1-2*i):]))
-		if back {
-			a, b = b, a
+	n := len(e.turns) / 2
+	pr, pi, pt := unsafe.Pointer(&re[:n][0]), unsafe.Pointer(&im[:n][0]), unsafe.Pointer(&e.turns[0])
+	x, y, step := unsafe.Pointer(&src[0]), unsafe.Pointer(&src[:2*n][2*n-8]), 64
+	if back {
+		x, y, step = y, x, -step
+	}
+	for i := 0; i < n; i += 8 {
+		c, s := load8(pt, 2*i), load8(pt, 2*i+8)
+		a, b := load8(x, 0), load8(y, 0)
+		store8(a.Mul(c).Add(b.Mul(s)), pr, i)
+		store8(b.Mul(c).Sub(a.Mul(s)), pi, i)
+		if i+8 < n {
+			x, y = unsafe.Add(x, step), unsafe.Add(y, -step)
 		}
-		a.Mul(c).Add(b.Mul(s)).StoreArray((*[8]float32)(re[8*i:]))
-		b.Mul(c).Sub(a.Mul(s)).StoreArray((*[8]float32)(im[8*i:]))
 	}
 	archsimd.ClearAVXUpperBits()
 }
 
-func (p *Plan) afterEight(dst, re, im []float32) {
+func (e *Eight) after(dst, re, im []float32) {
 	if !avx2 {
-		p.afterEightGo(dst, re, im)
+		e.p.afterEightGo(dst, re, im)
 		return
 	}
-	n := len(p.cos)
-	sin := p.sin[:n]
-	for i, c := range p.cos {
-		c, s := archsimd.BroadcastFloat32x8(c), archsimd.BroadcastFloat32x8(sin[i])
-		a := archsimd.LoadFloat32x8Array((*[8]float32)(re[8*i:]))
-		b := archsimd.LoadFloat32x8Array((*[8]float32)(im[8*i:]))
-		a.Mul(c).Add(b.Mul(s)).StoreArray((*[8]float32)(dst[16*i:]))
-		a.Mul(s).Sub(b.Mul(c)).StoreArray((*[8]float32)(dst[8*(2*n-1-2*i):]))
+	n := len(e.turns) / 2
+	pr, pi, pt, to := unsafe.Pointer(&re[:n][0]), unsafe.Pointer(&im[:n][0]), unsafe.Pointer(&e.turns[0]), unsafe.Pointer(&dst[:2*n][0])
+	for i := 0; i < n; i += 8 {
+		c, s := load8(pt, 2*i), load8(pt, 2*i+8)
+		a, b := load8(pr, i), load8(pi, i)
+		store8(a.Mul(c).Add(b.Mul(s)), to, 2*i)
+		store8(a.Mul(s).Sub(b.Mul(c)), to, 2*n-8-2*i)
 	}
 	archsimd.ClearAVXUpperBits()
 }
@@ -68,21 +81,10 @@ func Rows(dst, src []float32, stride int) {
 		rowsGo(dst, src, stride)
 		return
 	}
-	var t [64]float32
 	for ; len(src) >= 64; dst, src = dst[min(8, len(dst)):], src[64:] {
-		x := (*[64]float32)(src)
-		transpose(&t,
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[0:])),
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[8:])),
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[16:])),
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[24:])),
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[32:])),
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[40:])),
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[48:])),
-			archsimd.LoadFloat32x8Array((*[8]float32)(x[56:])))
-		for j := range 8 {
-			archsimd.LoadFloat32x8Array((*[8]float32)(t[8*j:])).StoreArray((*[8]float32)(dst[stride*j:]))
-		}
+		x := unsafe.Pointer((*[64]float32)(src))
+		spread(unsafe.Pointer(&dst[:7*stride+8][0]), 4*stride, load8(x, 0), load8(x, 8), load8(x, 16), load8(x, 24),
+			load8(x, 32), load8(x, 40), load8(x, 48), load8(x, 56))
 	}
 	archsimd.ClearAVXUpperBits()
 }

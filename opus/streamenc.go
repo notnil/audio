@@ -714,9 +714,19 @@ func (s *streamEncoder) centre(dst, x []float32, channel int) {
 	const hz = 3
 	k := float32(float32(6.3)*hz) / Rate
 	m := s.filter[channel][0]
-	for i, v := range x {
-		dst[i] = v - m
-		m = float32(k*v) + 1e-30 + float32((1-k)*m)
+	for len(x) > 0 {
+		// What is remembered for each sample, from the one before on.
+		n := min(len(x), maxFrame)
+		var in, low [maxFrame + 16]float32
+		copy(in[8:], x[:n])
+		low[7] = m
+		leak(low[8:][:(n+7)&^7], in[:], 1-k, k, m)
+		subtract(dst[:n], x[:n], low[7:])
+		m = low[7+n]
+		dst, x = dst[n:], x[n:]
+	}
+	if absolute(m) < 1e-12 {
+		m = 0 // no denormal numbers after silence, as they are slow
 	}
 	s.filter[channel][0] = m
 }

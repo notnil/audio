@@ -2,7 +2,10 @@
 
 package dct
 
-import "simd/archsimd"
+import (
+	"simd/archsimd"
+	"unsafe"
+)
 
 var reversed = [8]uint32{7, 6, 5, 4, 3, 2, 1, 0}
 
@@ -11,14 +14,15 @@ var reversed = [8]uint32{7, 6, 5, 4, 3, 2, 1, 0}
 func Overlap(out, a, b, w []float32) {
 	n := len(w) / 2
 	i := 0
-	if avx2 {
+	if avx2 && n >= 8 {
 		back := archsimd.LoadUint32x8Array(&reversed)
+		to, pa, pb, pw := unsafe.Pointer(&out[:2*n][0]), unsafe.Pointer(&a[:n][0]), unsafe.Pointer(&b[:n][0]), unsafe.Pointer(&w[0])
 		for ; i+8 <= n; i += 8 {
 			j := 2*n - 8 - i
-			x, y := archsimd.LoadFloat32x8(a[i:]), archsimd.LoadFloat32x8(b[i:])
-			up, down := archsimd.LoadFloat32x8(w[i:]), archsimd.LoadFloat32x8(w[j:]).Permute(back)
-			x.Mul(down).Add(y.Mul(up)).Store(out[i:])
-			x.Mul(up).Sub(y.Mul(down)).Permute(back).Store(out[j:])
+			x, y := load8(pa, i), load8(pb, i)
+			up, down := load8(pw, i), load8(pw, j).Permute(back)
+			store8(x.Mul(down).Add(y.Mul(up)), to, i)
+			store8(x.Mul(up).Sub(y.Mul(down)).Permute(back), to, j)
 		}
 		archsimd.ClearAVXUpperBits()
 	}
@@ -29,11 +33,12 @@ func Overlap(out, a, b, w []float32) {
 func Mirror(dst, src []float32) {
 	n := len(dst)
 	i := 0
-	if avx2 {
+	if avx2 && n >= 8 {
+		to, from := unsafe.Pointer(&dst[0]), unsafe.Pointer(&src[:n][0])
 		back, sign := archsimd.LoadUint32x8Array(&reversed), archsimd.BroadcastUint32x8(1<<31)
 		for ; i+8 <= n; i += 8 {
-			v := archsimd.LoadFloat32x8(src[n-8-i:]).Permute(back)
-			v.ToBits().Xor(sign).BitsToFloat32().Store(dst[i:])
+			v := load8(from, n-8-i).Permute(back)
+			store8(v.ToBits().Xor(sign).BitsToFloat32(), to, i)
 		}
 		archsimd.ClearAVXUpperBits()
 	}

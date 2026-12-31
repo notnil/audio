@@ -306,13 +306,19 @@ func (d *Reader) read() error {
 	d.frames, d.next = d.frames[:0], 0
 	size := d.frameLen()
 	var end error
+	var packets []byte // memory for them
 	for len(d.frames) < batch*workers {
 		data, h, lost, err := d.frame()
 		if err != nil {
 			end = err
 			break
 		}
-		f := frame{bytes.Clone(data), d.number * size, lost}
+		if cap(packets)-len(packets) < len(data) {
+			packets = make([]byte, 0, max(batch*len(data), 1<<12))
+		}
+		at := len(packets)
+		packets = append(packets, data...)
+		f := frame{packets[at:len(packets):len(packets)], d.number * size, lost}
 		if h.blocks > 1 {
 			// These are rare, so it is fine that they are split by decoding them.
 			if h.protected {
@@ -363,7 +369,19 @@ func (d *Reader) read() error {
 		if err := d.decodeHigh(workers); err != nil {
 			return err
 		}
+	} else if workers == 1 {
+		x := d.decoders[0]
+		if d.seeked {
+			x.Reset()
+			if len(d.before) > 0 {
+				x.Decode(d.before[len(d.before)-1])
+			}
+			d.seeked = false
+		}
+		d.decode(x, 0, n)
+		d.before = append(d.before[:0], d.frames[n-1].data)
 	} else {
+		d.seeked = true // no decoder will have the state after the last frame
 		par.EachWorker((n+batch-1)/batch, workers, func(worker, i int) {
 			x := d.decoders[worker]
 			x.Reset()

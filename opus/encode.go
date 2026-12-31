@@ -3,6 +3,7 @@ package opus
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/notnil/audio"
@@ -253,6 +254,13 @@ func (e *Encoder) Encode(b *audio.Buffer) ([][]byte, error) {
 				return nil, err
 			}
 			x = &e.tmp
+		}
+		// Room for what comes at once, up to a part.
+		rest := int64(b.Len()-at) * Rate / int64(e.format.SampleRate)
+		for i, x := range e.pcm {
+			if cap(x)-len(x) < int(min(rest, Rate)) {
+				e.pcm[i] = slices.Grow(x, int(min(rest, 7*Rate))+encoderPast)
+			}
 		}
 		e.add(x)
 		if p := e.ready(false); packets == nil {

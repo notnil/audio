@@ -6,6 +6,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"testing"
+
+	"github.com/notnil/audio/internal/quant"
 )
 
 // TestVectors checks that the vector code has the same results as the plain one.
@@ -88,20 +90,51 @@ func TestVectors(t *testing.T) {
 		for i := range many {
 			fill(many[i][:])
 		}
-		longSpectrumGo(x[0][:144], &many, 8, &longCosines[1])
-		longSpectrum(x[1][:144], &many, 8, &longCosines[1])
+		longSpectrumGo(x[0][:144], &many, 8, &longWindows[1])
+		longSpectrum(x[1][:144], &many, 8, &longWindows[1])
 		equal("longSpectrum", x[0][:144], x[1][:144])
 
-		costs := make([]float32, allGains)
-		fill(costs)
-		copy(y[0][:], x[0][:])
-		copy(y[1][:], x[1][:])
-		from := r.IntN(5)
-		to := from + r.IntN(9)
-		deepenGo(x[0][:windowed], x[1][:], costs, deepest-deepLower, 2, from, to)
-		deepen(y[0][:windowed], y[1][:], costs, deepest-deepLower, 2, from, to)
-		equal("deepen", x[0][:], y[0][:])
-		equal("deepen", x[1][:], y[1][:])
+		var costs [allGains]float32
+		var depths [2][5][allGains]float32
+		fill(costs[:])
+		step := 2 + 2*r.IntN(2)
+		most := r.IntN(5)
+		deepenGo(&depths[0], &costs, deepest-deepLower, step, most)
+		depths[1] = depths[0]
+		deepen(&depths[1], &costs, deepest-deepLower, step, most)
+		deepenGo(&depths[0], &costs, deepest-deepLower, step, most)
+		for i := range depths[0] {
+			equal("deepen", depths[0][i][:], depths[1][i][:])
+		}
+
+		if a, b := loudnessGo(pcm[:104]), loudness(pcm[:104]); a != b {
+			t.Fatal("loudness", a, b)
+		}
+
+		var spectrum, power, root [lines]float32
+		lo := r.IntN(500)
+		hi := lo + r.IntN(70)
+		var noise [2][candidates]float32
+		var counts [2][2][candidates]int32
+		fill(spectrum[:])
+		quant.Prepare(power[:], root[:], spectrum[:])
+		a0, a1, a2 := measureGo(power[lo:hi], root[lo:hi], &[3][8]float32{})
+		b0, b1, b2 := measure(power[lo:hi], root[lo:hi])
+		equal("measure", []float32{a0, a1, a2}, []float32{b0, b1, b2})
+		equal("energy", []float32{energyGo(spectrum[lo:hi], &[8]float32{})}, []float32{energy(spectrum[lo:hi])})
+		var curves [2][16]float32
+		at, width, value := 10*r.Float32()-5, float32(r.IntN(30)), 100*r.Float32()
+		addSizesGo(&curves[0], at, width, value, width/2)
+		addSizes(&curves[1], at, width, value, width/2)
+		equal("addSizes", curves[0][:], curves[1][:])
+		g := 150 + r.IntN(70)
+		_, peak, _ := measure(power[lo:hi], root[lo:hi])
+		triesGo(spectrum[lo:hi], power[lo:hi], root[lo:hi], g, &noise[0], &counts[0][0], &counts[0][1])
+		tries(&spectrum, &power, &root, lo, hi, g, peak, &noise[1], &counts[1][0], &counts[1][1])
+		equal("tries", noise[0][:], noise[1][:])
+		if counts[0] != counts[1] {
+			t.Fatal("tries")
+		}
 
 		values := make([]int32, 2*r.IntN(50))
 		for i := range values {

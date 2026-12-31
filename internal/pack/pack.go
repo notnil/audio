@@ -25,8 +25,23 @@ func Bytes(dst []byte, src [][]int32, size, shift int) {
 		i = stereo24(dst, src[0], src[1], shift)
 	case channels == 2 && size == 4:
 		i = stereo32(dst, src[0], src[1], shift)
+	case channels == 6 && size == 2:
+		i = surround16(dst, src, shift)
 	}
 	stride := channels * size
+	if size == 2 && channels > 2 && i < n {
+		// Two channels at once need half as many steps.
+		for ; len(src) >= 2; src, dst = src[2:], dst[4:] {
+			l, r, d := src[0][i:n], src[1][i:n], dst[i*stride:]
+			for j, v := range l {
+				if len(d) < 4 {
+					break // never
+				}
+				binary.LittleEndian.PutUint32(d, uint32(uint16(v<<(shift&31)))|uint32(r[j])<<(shift&31)<<16)
+				d = d[min(stride, len(d)):]
+			}
+		}
+	}
 	for c, s := range src {
 		if i == n {
 			break

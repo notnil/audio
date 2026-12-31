@@ -64,66 +64,42 @@ func addPairsGo(t *[256]sums, q []int32, s *sums) {
 	}
 }
 
-// best returns the table with the fewest bits for sums and the largest number.
-func (s *sums) best(most int32) (n, table int) {
+// best returns the table with the fewest bits for what the sums b have more than a, and the
+// largest number.
+func best(a, b *sums, most int32) (n, table int) {
 	switch {
 	case most == 0:
 		return 0, 0
 	case most < 16:
 		c := &classes[most]
-		lane := c[0]
-		n = int(s[lane&15])
-		for i := lane + 1; i <= c[1]; i++ {
-			if v := int(s[i&15]); v < n {
+		lane := c[0] & 15
+		n = int(b[lane] - a[lane])
+		for i := lane + 1; i <= c[1]&15; i++ {
+			if v := int(b[i] - a[i]); v < n {
 				n, lane = v, i
 			}
 		}
 		return n, int(laneTables[lane])
 	}
 	need := uint8(mathbits.Len32(uint32(most - 15)))
-	a, b := 0, 8
-	for escapeBits[a] < need {
-		a++
+	i, j := 0, 8
+	for escapeBits[i] < need {
+		i++
 	}
-	for escapeBits[b] < need {
-		b++
+	for escapeBits[j] < need {
+		j++
 	}
-	big := int(s[lanes-1])
-	n, table = int(s[13])+big*int(escapeBits[a]), 16+a
-	if v := int(s[14]) + big*int(escapeBits[b]); v < n {
-		n, table = v, 16+b
+	big := int(b[lanes-1] - a[lanes-1])
+	n, table = int(b[13]-a[13])+big*int(escapeBits[i]), 16+i
+	if v := int(b[14]-a[14]) + big*int(escapeBits[j]); v < n {
+		n, table = v, 16+j
 	}
 	return n, table
 }
 
-// countBand returns about how many bits a band needs.
-func (t *encodeTables) countBand(q []int32, most int32) int {
-	if most == 0 {
-		return 0
-	}
-	var s sums
-	addPairs(&t.pairs, q, &s)
-	n, _ := s.best(most)
-	if most == 1 {
-		// Small numbers can be in fours at the end of the spectrum.
-		var a, b int
-		for ; len(q) >= 4; q = q[4:] {
-			v := (q[0]<<3 | q[1]<<2 | q[2]<<1 | q[3]) & 15
-			a += int(t.quads[0][v])
-			b += int(t.quads[1][v])
-		}
-		if len(q) >= 2 {
-			v := (q[0]<<3 | q[1]<<2) & 15
-			a += int(t.quads[0][v])
-			b += int(t.quads[1][v])
-		}
-		n = min(n, a, b)
-	}
-	return n
-}
-
-// arrange finds the tables and regions for the numbers of a granule. It returns the bits.
-func (g *granule) arrange(t *encodeTables, q *[lines]int32) int {
+// arrange finds the tables and regions for the numbers of a granule, with the largest ones of the bands.
+// It returns the bits.
+func (g *granule) arrange(t *encodeTables, q *[lines]int32, most *[40]int32) int {
 	end := lines
 	for end > 0 && q[end-1]|q[end-2] == 0 {
 		end -= 2
@@ -163,25 +139,17 @@ func (g *granule) arrange(t *encodeTables, q *[lines]int32) int {
 	// The sums before each band.
 	starts := g.layout.starts
 	var before [40]sums
-	var most [40]int32
 	n := 0
 	for ; n+1 < len(starts) && int(starts[n]) < big; n++ {
 		part := q[starts[n]:min(big, int(starts[n+1]))]
 		before[n+1] = before[n]
 		addPairs(&t.pairs, part, &before[n+1])
-		for _, v := range part {
-			most[n] = max(most[n], v)
-		}
 	}
 	size := func(from, to int, most int32) (int, int) {
 		if from >= to {
 			return 0, 0
 		}
-		var s sums
-		for i := range s {
-			s[i] = before[to][i] - before[from][i]
-		}
-		return s.best(most)
+		return best(&before[from], &before[to], most)
 	}
 	if g.block != blockLong {
 		first := min(n, g.regions[0])

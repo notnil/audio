@@ -150,47 +150,235 @@ var (
 	swapOnes   = [8]uint32{1, 0, 3, 2, 5, 4, 7, 6}
 )
 
+// ones and twos have a number in one place, and everywhere has the indices that put the number of a
+// place into all.
+var ones, twos, everywhere = func() (a, b [8][8]float32, c [8][8]uint32) {
+	for i := range a {
+		a[i][i], b[i][i] = 1, 2
+		for j := range c[i] {
+			c[i][j] = uint32(i)
+		}
+	}
+	return a, b, c
+}()
+
 func (p *finder) place(n, left int, xy, yy float32) float32 {
-	if !avx2 || n < 32 || left <= 0 {
+	if !avx2 || n < 8 || left <= 0 {
 		return p.placeGo(n, left, xy, yy)
 	}
 	end := (n + 7) &^ 7
 	for i := n; i < end; i++ {
-		p.m[i], p.y[i] = 0, 1e30 // never the best
+		p.m[i], p.y[i], p.z[i] = 0, 1e30, 0 // never the best
 	}
+	// Everything stays in vectors, as the compiler uses old instructions for single numbers.
+	a, b, one, least := all(xy), all(yy), all(1), all(-1)
+	halves, pairs, singles := archsimd.LoadUint32x8Array(&swapHalves), archsimd.LoadUint32x8Array(&swapPairs), archsimd.LoadUint32x8Array(&swapOnes)
+	var near [len(p.m) / 8]vec
 	for ; left > 0; left-- {
-		yy++
-		best := bestPulse(&p.m, &p.y, end, xy, yy)
-		xy += p.m[best]
-		yy += p.y[best]
-		p.y[best] += 2
-		p.z[best]++
-	}
-	return yy
-}
-
-// bestPulse ends with ClearAVXUpperBits, since the code around it is slow otherwise.
-func bestPulse(m, y *[176]float32, end int, xy, yy float32) int {
-	a, b := archsimd.BroadcastFloat32x8(xy), archsimd.BroadcastFloat32x8(yy)
-	most := archsimd.BroadcastFloat32x8(-1)
-	for i := 0; i <= len(m)-8 && i < end; i += 8 {
-		u := a.Add(archsimd.LoadFloat32x8Array((*[8]float32)(m[i:])))
-		v := b.Add(archsimd.LoadFloat32x8Array((*[8]float32)(y[i:])))
-		most = u.Mul(u).Div(v).Max(most)
-	}
-	most = most.Max(most.Permute(archsimd.LoadUint32x8Array(&swapHalves)))
-	most = most.Max(most.Permute(archsimd.LoadUint32x8Array(&swapPairs)))
-	most = most.Max(most.Permute(archsimd.LoadUint32x8Array(&swapOnes)))
-	for i := 0; i <= len(m)-8 && i < end; i += 8 {
-		u := a.Add(archsimd.LoadFloat32x8Array((*[8]float32)(m[i:])))
-		v := b.Add(archsimd.LoadFloat32x8Array((*[8]float32)(y[i:])))
-		if k := u.Mul(u).Div(v).Equal(most).ToBits(); k != 0 {
-			archsimd.ClearAVXUpperBits()
-			return i + bits.TrailingZeros8(k)
+		b = b.Add(one)
+		most := least
+		for i := 0; i <= len(p.m)-8 && i < end; i += 8 {
+			u := a.Add(archsimd.LoadFloat32x8Array((*[8]float32)(p.m[i:])))
+			v := u.Mul(u).Div(b.Add(archsimd.LoadFloat32x8Array((*[8]float32)(p.y[i:]))))
+			near[i/8] = v
+			most = most.Max(v)
+		}
+		most = most.Max(most.Permute(halves))
+		most = most.Max(most.Permute(pairs))
+		most = most.Max(most.Permute(singles))
+		for i := range near[:end/8] {
+			if k := near[i].Equal(most).ToBits(); k != 0 {
+				lane := bits.TrailingZeros8(k) & 7
+				spread := archsimd.LoadUint32x8Array(&everywhere[lane])
+				m, y, z := (*[8]float32)(p.m[8*i:]), (*[8]float32)(p.y[8*i:]), (*[8]float32)(p.z[8*i:])
+				v := archsimd.LoadFloat32x8Array(y)
+				a = a.Add(archsimd.LoadFloat32x8Array(m).Permute(spread))
+				b = b.Add(v.Permute(spread))
+				v.Add(archsimd.LoadFloat32x8Array(&twos[lane])).StoreArray(y)
+				archsimd.LoadFloat32x8Array(z).Add(archsimd.LoadFloat32x8Array(&ones[lane])).StoreArray(z)
+				break
+			}
 		}
 	}
+	var t [8]float32
+	b.StoreArray(&t)
 	archsimd.ClearAVXUpperBits()
-	return 0
+	return t[0]
+}
+
+func (p *finder) load(x []float32) {
+	i := 0
+	if avx2 && len(x) >= 8 {
+		abs, zero := archsimd.BroadcastUint32x8(1<<31-1), vec{}
+		for ; i+8 <= len(x) && i <= len(p.m)-8; i += 8 {
+			put(p.m[i:], get(x[i:]).ToBits().And(abs).BitsToFloat32())
+			put(p.y[i:], zero)
+			put(p.z[i:], zero)
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	p.loadGo(x, i)
+}
+
+func (p *finder) store(x []float32) {
+	i := 0
+	if avx2 && len(x) >= 8 {
+		sign, zero := archsimd.BroadcastUint32x8(1<<31), archsimd.Uint32x8{}
+		for ; i+8 <= len(x) && i <= len(p.z)-8; i += 8 {
+			z := get(p.z[i:]).ToBits()
+			none := z.Equal(zero).ToInt32x8().ToBits()
+			put(x[i:], z.Or(get(x[i:]).ToBits().And(sign).AndNot(none)).BitsToFloat32())
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	p.storeGo(x, i)
+}
+
+func (p *finder) project(n int, r float32) (int32, float32, float32) {
+	if !avx2 || n < 8 {
+		return p.projectGo(n, r)
+	}
+	for i := n; i < (n+7)&^7; i++ {
+		p.m[i] = 0
+	}
+	var used archsimd.Int32x8
+	var xy, yy vec
+	scale, two := all(r), all(2)
+	for i := 0; i < n && i <= len(p.m)-8; i += 8 {
+		m := get(p.m[i:])
+		w := m.Mul(scale).ConvertToInt32()
+		f := w.ConvertToFloat32()
+		put(p.y[i:], f.Mul(two))
+		put(p.z[i:], f)
+		used = used.Add(w)
+		xy, yy = xy.Add(m.Mul(f)), yy.Add(f.Mul(f))
+	}
+	var s, t [8]float32
+	var u [8]int32
+	xy.StoreArray(&s)
+	yy.StoreArray(&t)
+	used.StoreArray(&u)
+	archsimd.ClearAVXUpperBits()
+	return u[0] + u[1] + u[2] + u[3] + u[4] + u[5] + u[6] + u[7], dotRest(&s, nil, nil), dotRest(&t, nil, nil)
+}
+
+func total(x []float32) float32 {
+	var t [8]float32
+	if avx2 && len(x) >= 8 {
+		var sum vec
+		for ; len(x) >= 8; x = x[8:] {
+			sum = sum.Add(get(x))
+		}
+		sum.StoreArray(&t)
+		archsimd.ClearAVXUpperBits()
+	}
+	return totalGo(x, &t)
+}
+
+func sumAbs(x []float32) float32 {
+	if !avx2 {
+		return sumAbsGo(x)
+	}
+	abs := archsimd.BroadcastUint32x8(1<<31 - 1)
+	var sum vec
+	for ; len(x) >= 8; x = x[8:] {
+		sum = sum.Add(get(x).ToBits().And(abs).BitsToFloat32())
+	}
+	var t [8]float32
+	sum.StoreArray(&t)
+	archsimd.ClearAVXUpperBits()
+	return dotRest(&t, nil, nil)
+}
+
+func addHalves(dst, x []float32) {
+	if avx2 && len(dst) >= 8 {
+		order := archsimd.LoadUint32x8Array(&evenOdd)
+		quarter, half := all(0.25), all(0.5)
+		for len(dst) >= 8 && len(x) >= 18 {
+			a, b, c, d := get(x), get(x[8:]), get(x[2:]), get(x[10:])
+			first := a.ConcatPermuteScalarsGrouped(0, 2, 4, 6, b)
+			last := c.ConcatPermuteScalarsGrouped(0, 2, 4, 6, d)
+			middle := a.ConcatPermuteScalarsGrouped(1, 3, 5, 7, b)
+			v := first.Add(last).Mul(quarter).Add(middle.Mul(half)).Permute(order)
+			put(dst, get(dst).Add(v))
+			dst, x = dst[8:], x[16:]
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	addHalvesGo(dst, x)
+}
+
+func accumulate(out, weights []float32, stride int, in []float32) {
+	if !avx2 || len(out)&7 != 0 {
+		accumulateGo(out, weights, stride, in)
+		return
+	}
+	for i := 0; i+8 <= len(out); i += 8 {
+		sum := get(out[i:])
+		for j := range in {
+			sum = sum.Add(get(weights[j*stride+i:]).Mul(archsimd.BroadcastFloat32x8(in[j])))
+		}
+		put(out[i:], sum)
+	}
+	archsimd.ClearAVXUpperBits()
+}
+
+func mix(dst, a, b []float32, v, w float32) {
+	a, b = a[:len(dst)], b[:len(dst)]
+	i := 0
+	if avx2 && len(dst) >= 8 {
+		p, q := all(v), all(w)
+		for ; i+8 <= len(dst); i += 8 {
+			put(dst[i:], get(a[i:]).Mul(p).Add(get(b[i:]).Mul(q)))
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	mixGo(dst[i:], a[i:], b[i:], v, w)
+}
+
+func subtract(dst, a, b []float32) {
+	a, b = a[:len(dst)], b[:len(dst)]
+	i := 0
+	if avx2 && len(dst) >= 8 {
+		for ; i+8 <= len(dst); i += 8 {
+			put(dst[i:], get(a[i:]).Sub(get(b[i:])))
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	subtractGo(dst[i:], a[i:], b[i:])
+}
+
+func emphasize(dst, x []float32, m float32) float32 {
+	if !avx2 || len(x) < 16 {
+		return emphasizeGo(dst, x, m)
+	}
+	emphasizeGo(dst[:1], x[:1], m)
+	scale, share := all(32768), all(emphasis)
+	i := 1
+	for ; i+8 <= len(x) && i+8 <= len(dst); i += 8 {
+		put(dst[i:], get(x[i:]).Mul(scale).Sub(get(x[i-1:]).Mul(scale).Mul(share)))
+	}
+	archsimd.ClearAVXUpperBits()
+	return emphasizeGo(dst[i:], x[i:], float32(emphasis*float32(32768*x[i-1])))
+}
+
+func haar(x []float32, stride int) {
+	if !avx2 || stride < 8 {
+		haarGo(x, stride)
+		return
+	}
+	h := all(0.70710678)
+	for i := 0; i+2*stride <= len(x); i += 2 * stride {
+		a, b := x[i:][:stride], x[i+stride:][:stride]
+		for len(a) >= 8 && len(b) >= 8 {
+			u, v := get(a).Mul(h), get(b).Mul(h)
+			put(a, u.Add(v))
+			put(b, u.Sub(v))
+			a, b = a[8:], b[8:]
+		}
+		// Strides are powers of two, so nothing is left.
+	}
+	archsimd.ClearAVXUpperBits()
 }
 
 func loudest(x []float32) float32 {

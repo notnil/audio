@@ -100,19 +100,11 @@ func turn(x []float32, stride int, c, s float32) {
 		return
 	}
 	if stride == 1 {
-		a := x[0]
-		for i, b := range x[1:] {
-			x[i] = float32(c*a) - float32(s*b)
-			a = float32(c*b) + float32(s*a)
+		if n >= 32 {
+			turnLong(x, c, s)
+		} else {
+			turnShort(x, c, s)
 		}
-		x[n-1] = a
-		b := x[n-2]
-		for i := n - 3; i >= 0; i-- {
-			a := x[i]
-			x[i+1] = float32(c*b) + float32(s*a)
-			b = float32(c*a) - float32(s*b)
-		}
-		x[0] = b
 		return
 	}
 	for i := 0; i < n-stride; i++ {
@@ -143,4 +135,72 @@ func dot64(a, b []float32) float64 {
 		s += float64(v) * float64(b[i])
 	}
 	return s
+}
+
+// turnShort is turn for a stride of 1.
+func turnShort(x []float32, c, s float32) {
+	n := len(x)
+	a := x[0]
+	for i, b := range x[1:] {
+		x[i] = float32(c*a) - float32(s*b)
+		a = float32(c*b) + float32(s*a)
+	}
+	x[n-1] = a
+	b := x[n-2]
+	for i := n - 3; i >= 0; i-- {
+		a := x[i]
+		x[i+1] = float32(c*b) + float32(s*a)
+		b = float32(c*a) - float32(s*b)
+	}
+	x[0] = b
+}
+
+// turnLong is the same for many values. What a step leaves to the next one is a filter with a memory,
+// which leak computes faster.
+func turnLong(x []float32, c, s float32) {
+	n := len(x) - 1
+	whole := (n + 7) &^ 7
+	var in, kept [176 + 16]float32
+	copy(in[8:], x[1:])
+	kept[7] = x[0]
+	leak(kept[8:][:whole], in[:], s, c, x[0])
+	mix(x[:n], kept[7:], in[8:], c, -s)
+	x[n] = kept[7+n]
+
+	// And back, where the last pair is done.
+	n--
+	var back [176]float32
+	reverse(in[8:8+n], x[:n])
+	clear(in[8+n:])
+	kept[7] = x[n]
+	leak(kept[8:][:(n+7)&^7], in[:], -s, c, x[n])
+	mix(back[:n], kept[7:], in[8:], c, s)
+	reverse(x[1:1+n], back[:n])
+	x[0] = kept[7+n]
+}
+
+// mixGo sets dst to the sum of a and b with weights.
+func mixGo(dst, a, b []float32, v, w float32) {
+	a, b = a[:len(dst)], b[:len(dst)]
+	for i := range dst {
+		dst[i] = float32(v*a[i]) + float32(w*b[i])
+	}
+}
+
+func subtractGo(dst, a, b []float32) {
+	a, b = a[:len(dst)], b[:len(dst)]
+	for i := range dst {
+		dst[i] = a[i] - b[i]
+	}
+}
+
+// emphasizeGo scales samples and takes away most of the one before, which is m for the first. It returns
+// this for the next one.
+func emphasizeGo(dst, x []float32, m float32) float32 {
+	for i, v := range x {
+		v *= 32768
+		dst[i] = v - m
+		m = float32(emphasis * v)
+	}
+	return m
 }

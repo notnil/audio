@@ -1,7 +1,11 @@
 package dct
 
 // Eight does eight transforms at once, which is faster for small sizes.
-type Eight struct{ p *Plan }
+type Eight struct {
+	p *Plan
+
+	turns []float32 // eight copies of each cosine, each followed by those of the sine
+}
 
 // NewEight prepares transforms of a size, which must be twice a product of 2, 3 and 5.
 func NewEight(size int) *Eight {
@@ -10,7 +14,11 @@ func NewEight(size int) *Eight {
 		p.passes[i].stride *= 8
 		p.passes[i].columns = nil
 	}
-	return &Eight{p}
+	turns := make([]float32, 0, 2*len(p.cos))
+	for i, c := range p.cos {
+		turns = append(turns, c, p.sin[i])
+	}
+	return &Eight{p, widen(turns)}
 }
 
 // Transform does what Plan.Transform does. The slices have eight values, one of each transform,
@@ -19,12 +27,12 @@ func (e *Eight) Transform(dst, src, tmp []float32) {
 	n := 4 * e.p.size
 	dst, src, tmp = dst[:2*n], src[:2*n], tmp[:4*n]
 	ar, ai, br, bi := tmp[:n], tmp[n:2*n], tmp[2*n:3*n], tmp[3*n:]
-	e.p.beforeEight(ar, ai, src, false)
+	e.before(ar, ai, src, false)
 	for i := range e.p.passes {
 		e.p.passes[i].run(br, bi, ar, ai)
 		ar, ai, br, bi = br, bi, ar, ai
 	}
-	e.p.afterEight(dst, ar, ai)
+	e.after(dst, ar, ai)
 }
 
 func (p *Plan) beforeEightGo(re, im, src []float32, back bool) {
@@ -82,10 +90,10 @@ func (e *Eight) TransformSine(dst, src, tmp []float32) {
 	n := 4 * e.p.size
 	dst, src, tmp = dst[:2*n], src[:2*n], tmp[:4*n]
 	ar, ai, br, bi := tmp[:n], tmp[n:2*n], tmp[2*n:3*n], tmp[3*n:]
-	e.p.beforeEight(ar, ai, src, true)
+	e.before(ar, ai, src, true)
 	for i := range e.p.passes {
 		e.p.passes[i].run(br, bi, ar, ai)
 		ar, ai, br, bi = br, bi, ar, ai
 	}
-	e.p.afterEight(dst, ar, ai)
+	e.after(dst, ar, ai)
 }
