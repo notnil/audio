@@ -8,6 +8,11 @@ import "simd/archsimd"
 
 var avx2 = archsimd.X86.AVX2()
 
+// vectors is what the vector code of a predictor keeps.
+type vectors struct {
+	lags [32][8]int32 // for each lag, the coefficients of the samples of a step
+}
+
 // Remainders of powers of x that move 128 bits of a check sum forward by 128 or
 // 512 bits. The first is for the lower half and the second for the upper.
 var (

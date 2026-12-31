@@ -2,6 +2,8 @@
 
 package flac
 
+type vectors struct{}
+
 func crc16(c uint16, b []byte) uint16 { return crc16Go(c, b) }
 
 func restore(a, b *predictor) { restoreGo(a, b) }

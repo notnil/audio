@@ -158,8 +158,9 @@ type predictor struct {
 	order int
 	shift uint
 	coefs [32]int32 // the first one is for the latest sample
-	lags  [32][8]int32
-	extra uint // how far to shift the samples in the end
+	extra uint      // how far to shift the samples in the end
+
+	vectors
 }
 
 // decodeFrame decodes the frame at the start of data, which may have more behind
