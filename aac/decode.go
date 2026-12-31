@@ -25,6 +25,7 @@ type Decoder struct {
 	out    audio.Buffer
 	noise  uint32
 	ms     [120]bool
+	high   *highDecoder // of HE-AAC
 }
 
 // bands has the borders of the bands and the limits of TNS.
@@ -65,9 +66,8 @@ type tnsFilter struct {
 // the decoder-specific information of an MP4 file and the CodecPrivate of a
 // Matroska file.
 //
-// Of HE-AAC streams it decodes the part that all decoders understand: the lower half
-// of the frequencies at half the sample rate, and only one channel with parametric
-// stereo.
+// Not all files tell that they have HE-AAC, since older decoders can play the lower half of its
+// frequencies. This is what the decoder gives then. Detect finds out more from the first packet.
 func NewDecoder(config []byte) (*Decoder, error) {
 	c, err := ParseConfig(config)
 	if err != nil {
@@ -88,7 +88,14 @@ func newDecoder(c *Config) (*Decoder, error) {
 		d.bank = filterbanks[1]()
 	}
 	d.bands = bandsFor(c.SampleRate, c.FrameLen)
-	d.tails = make([]tail, d.format.Channels)
+	d.tails = make([]tail, len(d.order))
+	if c.SBR {
+		var err error
+		if d.high, err = newHighDecoder(c); err != nil {
+			return nil, err
+		}
+		d.format = d.high.format
+	}
 	return d, nil
 }
 
@@ -136,12 +143,20 @@ func (d *Decoder) Config() Config { return d.config }
 
 // Reset prepares for packets that do not follow the last one, such as after
 // seeking. The first packet then only gives sound that fades in.
-func (d *Decoder) Reset() { clear(d.tails) }
+func (d *Decoder) Reset() {
+	clear(d.tails)
+	if d.high != nil {
+		d.high.resetState()
+	}
+}
 
 // Decode decodes a packet. The buffer is valid until the next call. After an error
 // the next packets can still be decoded.
 func (d *Decoder) Decode(packet []byte) (*audio.Buffer, error) {
 	d.b.reset(packet)
+	if d.high != nil {
+		return d.decodeHigh()
+	}
 	d.out.Reset(d.format, d.config.FrameLen)
 	if err := d.block(d.out.Float); err != nil {
 		return nil, err
@@ -157,6 +172,7 @@ func (d *Decoder) block(out [][]float32) error {
 	// any order.
 	d.noise = uint32(b.end-b.pos)*2654435761 | 1
 	done, used := 0, 0 // channels and elements
+	last := -1         // element
 	var seen uint64
 	for {
 		if b.pos > b.end {
@@ -206,6 +222,7 @@ func (d *Decoder) block(out [][]float32) error {
 				d.bank.synthesize(out[d.order[ch+i]], c.spec[:], c.sequence, c.shape, &d.tails[ch+i], &d.work)
 			}
 			done += n
+			last = at
 		case idCCE:
 			return fmt.Errorf("aac: %w: coupling channels", audio.ErrUnsupported)
 		case idDSE:
@@ -227,7 +244,11 @@ func (d *Decoder) block(out [][]float32) error {
 			if n == 15 {
 				n += b.read(8) - 1
 			}
-			b.pos += 8 * int(n)
+			next := b.pos + 8*int(n)
+			if d.high != nil && last >= 0 && n > 0 && next <= b.end {
+				d.high.extension(b, last, next)
+			}
+			b.pos = next
 		}
 	}
 }

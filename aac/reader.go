@@ -92,6 +92,7 @@ type Reader struct {
 	number int64 // of the next frame to read
 	skip   int64 // samples to drop after seeking
 	last   []byte
+	seeked bool
 }
 
 type frame struct {
@@ -144,12 +145,25 @@ func NewReader(r io.Reader) (*Reader, error) {
 	if err := d.config.check(); err != nil {
 		return nil, err
 	}
-	if _, err := newDecoder(d.config); err != nil {
+	if h.blocks == 1 {
+		d.config.detect(data)
+	}
+	x, err := newDecoder(d.config)
+	if err != nil {
 		return nil, err
 	}
-	d.format, _ = d.config.format()
+	d.format = x.format
 	d.off -= h.length // read it again
 	return d, nil
+}
+
+// frameLen returns the number of samples that each block gives.
+func (d *Reader) frameLen() int64 {
+	n := int64(d.config.FrameLen)
+	if d.config.SBR && d.config.ExtensionRate != d.config.SampleRate {
+		n *= 2
+	}
+	return n
 }
 
 // fill makes n bytes available at off. It returns false if there are not as many.
@@ -270,8 +284,11 @@ func (d *Reader) Next() (*audio.Buffer, error) {
 // read decodes the next frames.
 func (d *Reader) read() error {
 	workers := par.Workers(d.Workers)
+	if d.config.SBR {
+		workers = 1
+	}
 	d.frames, d.next = d.frames[:0], 0
-	size := int64(d.config.FrameLen)
+	size := d.frameLen()
 	var end error
 	for len(d.frames) < batch*workers {
 		data, h, lost, err := d.frame()
@@ -330,13 +347,16 @@ func (d *Reader) read() error {
 	d.last = d.frames[n-1].data
 	par.EachWorker((n+batch-1)/batch, workers, func(worker, i int) {
 		x := d.decoders[worker]
-		x.Reset()
-		before := last
-		if i > 0 {
-			before = d.frames[i*batch-1].data
-		}
-		if before != nil {
-			x.Decode(before) // only for what it leaves to the next one
+		if !d.config.SBR || d.seeked {
+			d.seeked = false
+			x.Reset()
+			before := last
+			if i > 0 {
+				before = d.frames[i*batch-1].data
+			}
+			if before != nil {
+				x.Decode(before) // only for what it leaves to the next one
+			}
 		}
 		for j := i * batch; j < min(n, (i+1)*batch); j++ {
 			var b *audio.Buffer
@@ -388,7 +408,8 @@ func (d *Reader) SeekTo(sample int64) error {
 	}
 	d.buf, d.off, d.eof, d.err = d.buf[:0], 0, false, nil
 	d.frames, d.next, d.last, d.number = d.frames[:0], 0, nil, 0
-	size := int64(d.config.FrameLen)
+	d.seeked = true
+	size := d.frameLen()
 	for d.number < sample/size {
 		data, h, _, err := d.frame()
 		if err != nil {
