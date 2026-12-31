@@ -218,22 +218,13 @@ func fixedSumsGo(x []int32) (s [5]uint64) {
 
 func fold(v int32) uint32 { return uint32(v<<1) ^ uint32(v>>31) }
 
-// foldSumsGo adds up the values of partitions in the form that Rice codes have.
+// foldSums adds up the values of partitions in the form that Rice codes have.
 // The first one is shorter, as the residual starts behind the order.
-func foldSumsGo(dst []uint64, res []int32, size, order int) {
-	lo := order
-	for p := range dst {
-		hi := (p + 1) * size
-		var s uint64
-		for _, v := range res[lo:hi] {
-			s += uint64(fold(v))
-		}
-		dst[p] = s
-		lo = hi
-	}
+func foldSums(dst []uint64, res []int32, size, order int) {
+	foldShiftSums(dst, res, size, order, 0)
 }
 
-// foldShiftSumsGo is foldSumsGo for the parts of the values that codes with the
+// foldShiftSumsGo adds up only the parts of the values that codes with the
 // parameter k store as zeros.
 func foldShiftSumsGo(dst []uint64, res []int32, size, order int, k uint) {
 	lo := order

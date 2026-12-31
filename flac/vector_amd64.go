@@ -4,6 +4,8 @@ package flac
 
 import "simd/archsimd"
 
+//go:generate sh -c "go run ./gen >restore_amd64.go"
+
 var avx2 = archsimd.X86.AVX2()
 
 // Remainders of powers of x that move 128 bits of a check sum forward by 128 or

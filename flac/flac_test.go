@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -84,7 +85,11 @@ func TestRoundTrip(t *testing.T) {
 	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
-			for bits := 4; bits <= 32; bits++ {
+			step := 1
+			if testing.Short() {
+				step = 5
+			}
+			for bits := 4; bits <= 32; bits += step {
 				for effort := 1; effort <= 9; effort++ {
 					channels := 1 + (bits+effort)%3
 					n := []int{4096, 9000, 5555}[(bits+effort)%3]
@@ -102,7 +107,11 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestSizes(t *testing.T) {
-	for _, n := range []int{0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 40, 191, 192, 193, 255, 256, 257, 576, 1000, 4095, 4097, 8192} {
+	sizes := []int{0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 40, 191, 192, 193, 255, 256, 257, 576, 1000, 4095, 4097, 8192}
+	if testing.Short() {
+		sizes = []int{0, 1, 5, 33, 4097}
+	}
+	for _, n := range sizes {
 		for _, rate := range []int{1, 8000, 44100, 35467, 39000, 384000, 768000, 1<<20 - 1} {
 			for channels := 1; channels <= 8; channels += 1 + channels&1 {
 				want := signalOf("tone", audio.Format{SampleRate: rate, Channels: channels, Bits: 16}, n)
@@ -120,6 +129,10 @@ func TestSizes(t *testing.T) {
 // split into buffers, or on whether the vector code runs.
 func TestSame(t *testing.T) {
 	hash := sha256.New()
+	kinds := kinds
+	if testing.Short() {
+		kinds = kinds[:2]
+	}
 	for _, kind := range kinds {
 		for effort := 1; effort <= 9; effort++ {
 			for _, bits := range []int{16, 24} {
@@ -155,7 +168,12 @@ func TestSame(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("hash of all files: %x", hash.Sum(nil)[:8])
+	// Other processors fuse operations on floating point numbers. A change of the
+	// encoder that changes its output needs another value here.
+	const want = "09909bc71b8363b9"
+	if got := fmt.Sprintf("%x", hash.Sum(nil)[:8]); got != want && !testing.Short() && (runtime.GOARCH == "amd64" || runtime.GOARCH == "386") {
+		t.Errorf("the output has changed: its hash is %s", got)
+	}
 }
 
 func TestStream(t *testing.T) {
@@ -322,7 +340,11 @@ func TestDamage(t *testing.T) {
 	for _, effort := range []int{1, 9} {
 		src, data := seekFile(t, effort, false)
 		rnd := rand.New(rand.NewPCG(3, 1))
-		for range 60 {
+		rounds := 60
+		if testing.Short() {
+			rounds = 10
+		}
+		for range rounds {
 			bad := slices.Clone(data)
 			hits := 1 + rnd.IntN(3)
 			for range hits {

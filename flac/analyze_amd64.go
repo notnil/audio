@@ -223,10 +223,6 @@ func widen(v archsimd.Uint32x8, low archsimd.Uint64x4) archsimd.Uint64x4 {
 	return w.And(low).Add(w.ShiftAllRight(32))
 }
 
-func foldSums(dst []uint64, res []int32, size, order int) {
-	foldShiftSums(dst, res, size, order, 0)
-}
-
 func foldShiftSums(dst []uint64, res []int32, size, order int, k uint) {
 	if !avx2 || size < 16 {
 		foldShiftSumsGo(dst, res, size, order, k)
