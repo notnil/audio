@@ -43,28 +43,34 @@ func Rows(n, minSpan, limit int, fn func(lo, hi int)) {
 // Each calls fn(i) for every i in [0, n), handing indices out dynamically to
 // at most Workers(limit) goroutines. Use it when items have uneven cost.
 func Each(n, limit int, fn func(i int)) {
+	EachWorker(n, limit, func(_, i int) { fn(i) })
+}
+
+// EachWorker is Each with the number of the goroutine, from zero, so that each
+// one can have its own memory.
+func EachWorker(n, limit int, fn func(worker, i int)) {
 	w := min(Workers(limit), n)
 	if w <= 1 {
 		for i := 0; i < n; i++ {
-			fn(i)
+			fn(0, i)
 		}
 		return
 	}
 	var next atomic.Int64
-	run := func() {
+	run := func(worker int) {
 		for {
 			i := int(next.Add(1)) - 1
 			if i >= n {
 				return
 			}
-			fn(i)
+			fn(worker, i)
 		}
 	}
 	var wg sync.WaitGroup
 	for i := 1; i < w; i++ {
-		wg.Go(run)
+		wg.Go(func() { run(i) })
 	}
-	run()
+	run(0)
 	wg.Wait()
 }
 
