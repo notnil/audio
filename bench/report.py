@@ -83,8 +83,7 @@ start, and to read and write files.
 - **Memory for Apple Lossless**: mycophonic/saprobe-alac makes about 60 to 80 allocations when it
   decodes a file, this module 100 to 250.
 - **HE-AAC v2 on several CPUs**: this module uses only one for that.
-- **AAC encoding speed on one CPU**: faac is 1.3 to 2.8 times as fast, with lower scores, and fdkaac a
-  little faster for mono.
+- **AAC encoding of stereo on one CPU**: faac is 1.8 times as fast, with lower scores.
 - **Memory for AAC**: gen2brain/aac makes about 50 to 110 allocations when it decodes a file, this
   module several hundred.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.

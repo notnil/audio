@@ -107,10 +107,6 @@ func TestVectors(t *testing.T) {
 			equal("deepen", depths[0][i][:], depths[1][i][:])
 		}
 
-		if a, b := loudnessGo(pcm[:104]), loudness(pcm[:104]); a != b {
-			t.Fatal("loudness", a, b)
-		}
-
 		var spectrum, power, root [lines]float32
 		lo := r.IntN(500)
 		hi := lo + r.IntN(70)
@@ -118,17 +114,13 @@ func TestVectors(t *testing.T) {
 		var counts [2][2][candidates]int32
 		fill(spectrum[:])
 		quant.Prepare(power[:], root[:], spectrum[:])
-		a0, a1, a2 := measureGo(power[lo:hi], root[lo:hi], &[3][8]float32{})
-		b0, b1, b2 := measure(power[lo:hi], root[lo:hi])
-		equal("measure", []float32{a0, a1, a2}, []float32{b0, b1, b2})
-		equal("energy", []float32{energyGo(spectrum[lo:hi], &[8]float32{})}, []float32{energy(spectrum[lo:hi])})
 		var curves [2][16]float32
 		at, width, value := 10*r.Float32()-5, float32(r.IntN(30)), 100*r.Float32()
 		addSizesGo(&curves[0], at, width, value, width/2)
 		addSizes(&curves[1], at, width, value, width/2)
 		equal("addSizes", curves[0][:], curves[1][:])
 		g := 150 + r.IntN(70)
-		_, peak, _ := measure(power[lo:hi], root[lo:hi])
+		_, peak, _ := quant.Measure(power[lo:hi], root[lo:hi])
 		triesGo(spectrum[lo:hi], power[lo:hi], root[lo:hi], g, &noise[0], &counts[0][0], &counts[0][1])
 		tries(&spectrum, &power, &root, lo, hi, g, peak, &noise[1], &counts[1][0], &counts[1][1])
 		equal("tries", noise[0][:], noise[1][:])

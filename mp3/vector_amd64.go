@@ -569,61 +569,6 @@ func lowestSums(dst, a, b []float32, add float32) {
 	archsimd.ClearAVXUpperBits()
 }
 
-func loudness(x []float32) float32 {
-	if !avx2 {
-		return loudnessGo(x)
-	}
-	t := &highPass
-	w0, w1, w2 := archsimd.BroadcastFloat32x8(t[0]), archsimd.BroadcastFloat32x8(t[1]), archsimd.BroadcastFloat32x8(t[2])
-	w3, w4, w5 := archsimd.BroadcastFloat32x8(t[3]), archsimd.BroadcastFloat32x8(t[4]), archsimd.BroadcastFloat32x8(t[5])
-	w6, w7, w8 := archsimd.BroadcastFloat32x8(t[6]), archsimd.BroadcastFloat32x8(t[7]), archsimd.BroadcastFloat32x8(t[8])
-	var sum vec
-	for ; len(x) >= 16; x = x[8:] {
-		p := (*[16]float32)(x)
-		y := get(p[8:16]).Mul(w0).Add(get(p[7:15]).Mul(w1)).Add(get(p[6:14]).Mul(w2))
-		y = y.Add(get(p[5:13]).Mul(w3)).Add(get(p[4:12]).Mul(w4)).Add(get(p[3:11]).Mul(w5))
-		y = y.Add(get(p[2:10]).Mul(w6)).Add(get(p[1:9]).Mul(w7)).Add(get(p[0:8]).Mul(w8))
-		sum = sum.Add(y.Mul(y))
-	}
-	var sums [8]float32
-	sum.StoreArray(&sums)
-	archsimd.ClearAVXUpperBits()
-	return addUp(&sums)
-}
-
-func measure(power, root []float32) (sum, peak, form float32) {
-	if !avx2 || len(power) < 8 {
-		return measureGo(power, root, &[3][8]float32{})
-	}
-	var a, b, c vec
-	i := 0
-	for ; i+8 <= len(power) && i+8 <= len(root); i += 8 {
-		p, r := get(power[i:]), get(root[i:])
-		a, b, c = a.Add(p), b.Max(p), c.Add(r.Mul(r))
-	}
-	var sums [3][8]float32
-	a.StoreArray(&sums[0])
-	b.StoreArray(&sums[1])
-	c.StoreArray(&sums[2])
-	archsimd.ClearAVXUpperBits()
-	return measureGo(power[i:], root[i:], &sums)
-}
-
-func energy(x []float32) float32 {
-	if !avx2 || len(x) < 8 {
-		return energyGo(x, &[8]float32{})
-	}
-	var a vec
-	for ; len(x) >= 8; x = x[8:] {
-		v := get(x)
-		a = a.Add(v.Mul(v))
-	}
-	var sums [8]float32
-	a.StoreArray(&sums)
-	archsimd.ClearAVXUpperBits()
-	return energyGo(x, &sums)
-}
-
 func addSizes(curve *[16]float32, at, width, value, least float32) {
 	if !avx2 {
 		addSizesGo(curve, at, width, value, least)

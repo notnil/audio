@@ -1,6 +1,10 @@
 package mp3
 
-import "math"
+import (
+	"math"
+
+	"github.com/notnil/audio/internal/quant"
+)
 
 // psychoacoustics has what the model of hearing needs, for one kind of block.
 type psychoacoustics struct {
@@ -72,43 +76,15 @@ type attackDetector struct {
 
 const attackParts = 6
 
-// highPass is a filter that leaves high frequencies: a difference from the sample before, with
-// what is left of earlier ones fading.
-var highPass = func() (t [9]float32) {
-	for i, v := 0, 0.7548; i < 8; i, v = i+1, v*0.5095 {
-		t[i] += float32(v)
-		t[i+1] -= float32(v)
-	}
-	return t
-}()
-
 // find looks at 576 samples, which come after the first 8 of x.
 func (a *attackDetector) find(x []float32) (attack bool) {
 	const n = lines / attackParts
 	for i := range attackParts {
-		e := loudness(x[i*n:][:n+8])
+		e := quant.Loudness(x[i*n:][:n+8])
 		if e > 10*a.average && e > n*1e-7 {
 			attack = true
 		}
 		a.average = max(float32(0.76*a.average)+float32(0.24*e), 0)
 	}
 	return attack
-}
-
-// loudnessGo returns the energy of the high frequencies in x. Its first 8 samples only count for
-// those after them, and the number of the others is a multiple of 8.
-func loudnessGo(x []float32) float32 {
-	var sums [8]float32
-	for i := 8; i < len(x); i++ {
-		var y float32
-		for k, w := range &highPass {
-			y += float32(x[i-k] * w)
-		}
-		sums[i&7] += float32(y * y)
-	}
-	return addUp(&sums)
-}
-
-func addUp(s *[8]float32) float32 {
-	return ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
 }

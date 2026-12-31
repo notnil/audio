@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/notnil/audio/internal/dct"
+	"github.com/notnil/audio/internal/quant"
 )
 
 // spectrumOf makes the spectrum of a block of 2048 samples. Its values are those
@@ -80,27 +81,17 @@ func newPsychoacoustics(offsets []uint16, rate, lines int) psychoacoustics {
 }
 
 // attackDetector finds sudden sounds, which need short blocks.
-type attackDetector struct {
-	x1, y1  float32 // state of the high-pass filter
-	average float32
-}
+type attackDetector struct{ average float32 }
 
-// find looks at the next 1024 samples. It returns the energy of each eighth.
+// find looks at 1024 samples, which come after the first 8 of x.
 func (a *attackDetector) find(x []float32) (attack bool) {
-	x1, y1 := a.x1, a.y1
 	for i := range 8 {
-		var e float32
-		for _, v := range x[i*128:][:128] {
-			y := float32(0.7548*(v-x1)) + float32(0.5095*y1)
-			x1, y1 = v, y
-			e += float32(y * y)
-		}
+		e := quant.Loudness(x[i*128:][:128+8])
 		if e > 10*a.average && e > 128*1e-7 {
 			attack = true
 		}
 		a.average = max(float32(0.7*a.average)+float32(0.3*e), 0)
 	}
-	a.x1, a.y1 = x1, y1
 	return attack
 }
 
@@ -149,11 +140,7 @@ func (l *lines) arrange(spec []float32) {
 
 func (l *lines) energies() {
 	for b := range l.count {
-		var e float32
-		for _, v := range l.spec[l.start[b]:l.start[b+1]] {
-			e += float32(v * v)
-		}
-		l.en[b] = e
+		l.en[b] = quant.Energy(l.spec[l.start[b]:l.start[b+1]])
 	}
 }
 
@@ -213,13 +200,13 @@ func (t *tnsChoice) choose(a, b *lines, limits *bands, rate int) {
 	}
 	const order = 8
 	var r [order + 1]float64
-	var y [1024]float32
+	var y [order + 1024 + 8]float32 // between zeros
 	for _, l := range []*lines{a, b} {
 		if l == nil {
 			continue
 		}
 		// Make the bands equally loud, so that all of them count.
-		x := y[:0]
+		x := y[order:order]
 		var last float32
 		for i := bottom; i < n; i++ {
 			lo, hi := int(l.offsets[i]), int(l.offsets[i+1])
@@ -233,12 +220,8 @@ func (t *tnsChoice) choose(a, b *lines, limits *bands, rate int) {
 			}
 			last = g
 		}
-		for k := range r {
-			var s float32
-			for i := k; i < len(x); i++ {
-				s += float32(x[i] * x[i-k])
-			}
-			r[k] += float64(s)
+		for k, v := range autocorrelate(y[:order+(len(x)+7)&^7]) {
+			r[k] += float64(v)
 		}
 	}
 	if r[0] <= 0 {
@@ -287,6 +270,19 @@ func (t *tnsChoice) choose(a, b *lines, limits *bands, rate int) {
 	}
 	copy(t.coefs[:], f[1:])
 	t.used = t.order > 0
+}
+
+// autocorrelateGo returns the sums of products of numbers and those up to eight places before. The
+// first eight only count as those before.
+func autocorrelateGo(x []float32) (r [9]float32) {
+	for k := range r {
+		var s [8]float32
+		for i := 8; i < len(x); i++ {
+			s[i&7] += float32(x[i] * x[i-k])
+		}
+		r[k] = ((s[0] + s[4]) + (s[2] + s[6])) + ((s[1] + s[5]) + (s[3] + s[7]))
+	}
+	return r
 }
 
 // apply filters the spectrum.

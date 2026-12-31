@@ -193,8 +193,9 @@ efforts. At effort 1 it is also faster, and at the default effort about as fast 
 
 AAC decoding on one CPU is about four times as fast as in tphakala/go-aac. Compared with
 gen2brain/aac, which has assembly, it is 1.3 times as fast for AAC-LC and a little faster for HE-AAC.
-The encoder is 1.4 to 1.7 times as fast as that of go-aac, but slower than `faac` in C. In a model of
-hearing it has the best score of five encoders from 64 to 128 kbit/s for stereo, but not at 192 kbit/s.
+The encoder is at least 2.5 times as fast as that of go-aac and 1.5 times as fast as `fdkaac` in C. Only
+`faac` is faster, for stereo. In a model of hearing the encoder has the best score of five from 64 to
+128 kbit/s for stereo, but not at 192 kbit/s.
 
 MP3 decoding on one CPU is about twice as fast as in tphakala/go-mp3 and 1.2 to 3 times as fast as
 `mpg123` in C. The encoder is about as fast as that of go-mp3 and 3.5 times as fast as LAME, or
