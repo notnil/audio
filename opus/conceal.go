@@ -251,9 +251,26 @@ func (c *celtDecoder) findPeriod() int {
 // halve adds x at half its rate to dst.
 func halve(dst, x []float32) {
 	dst[0] += float32(0.25*x[1]) + float32(0.5*x[0])
-	for i := 1; i < len(dst); i++ {
-		v := x[2*i-1:][:3]
-		dst[i] += float32(0.25*v[0]) + float32(0.25*v[2]) + float32(0.5*v[1])
+	addHalves(dst[1:], x[1:])
+}
+
+// addHalvesGo adds the weighted means of three numbers, of which the last one is also the first of the
+// next three.
+func addHalvesGo(dst, x []float32) {
+	for i := range dst {
+		v := x[2*i:][:3]
+		dst[i] += float32(0.25*(v[0]+v[2])) + float32(0.5*v[1])
+	}
+}
+
+// products sets each number of out to the product of x and y from that place on.
+func products(out, x, y []float32) {
+	i := 0
+	for ; i+3 <= len(out); i += 3 {
+		out[i], out[i+1], out[i+2] = dots(x, y[i:], y[i+1:], y[i+2:])
+	}
+	for ; i < len(out); i++ {
+		out[i] = dot(x, y[i:])
 	}
 }
 
@@ -287,9 +304,7 @@ func searchPeriod(x, y []float32, n, most int) int {
 	for i := range y4 {
 		y4[i] = y[2*i]
 	}
-	for i := range most / 4 {
-		match[i] = dot(x4, y4[i:])
-	}
+	products(match[:most/4], x4, y4)
 	a, b := bestPeriods(match[:most/4], y4, n/4)
 	for i := range match {
 		match[i] = 0

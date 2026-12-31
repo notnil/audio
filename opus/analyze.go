@@ -31,34 +31,20 @@ func (c *celtEncoder) attack(n int, tone, purity float32, weak bool) (found, fou
 		decay = 0.03125
 	}
 	most := 0
-	tmp := c.scratch[:n]
 	half := n / 2
+	// All have zeros before and behind.
+	var x, y [shortBlock + maxFrame + 24]float32
+	var energies, after, tmp [(shortBlock+maxFrame)/2 + 24]float32
+	whole := (half + 7) &^ 7
 	for j := range c.channels {
-		// Without low frequencies.
-		in := c.in[j][:n]
-		var m0, m1 float32
-		for i, x := range in {
-			tmp[i] = m0 + x
-			m := m0
-			m0 = m0 - x + float32(0.5*m1)
-			m1 = x - m
-		}
-		clear(tmp[:12])
-		var mean, m, peak float32
-		for i := range half {
-			a, b := tmp[2*i], tmp[2*i+1]
-			e := float32(a*a) + float32(b*b)
-			mean += e
-			m = e + float32((1-decay)*m)
-			tmp[i] = decay * m
-		}
-		m = 0
-		for i := half - 1; i >= 0; i-- {
-			// Before a loud sound, 13.9 dB for each ms.
-			m = tmp[i] + float32(0.875*m)
-			tmp[i] = 0.125 * m
-			peak = max(peak, tmp[i])
-		}
+		copy(x[8:], c.in[j][:n])
+		highPass(y[:8+n], x[:8+n])
+		clear(y[8:20])
+		mean := pairEnergies(energies[8:][:whole], y[8:])
+		leak(after[:whole], energies[:], 1-decay, decay, 0)
+		clear(after[half:])
+		// Before a loud sound, 13.9 dB for each ms.
+		peak := leakBack(tmp[:whole], after[:], 0.875, 0.125)
 		// Compare the energy with its harmonic mean.
 		mean = root(mean * peak * 0.5 * float32(half))
 		norm := 64 * float32(half) / (1e-15 + mean)
@@ -131,9 +117,7 @@ func (c *celtEncoder) findTone(n int) (frequency, purity float32) {
 func resonance(x []float32, delay int) (a, b float32, ok bool) {
 	n := len(x)
 	m := n - 2*delay
-	r00 := dot(x[:m], x[:m])
-	r01 := dot(x[:m], x[delay:])
-	r02 := dot(x[:m], x[2*delay:])
+	r00, r01, r02 := dots(x[:m], x, x[delay:], x[2*delay:])
 	edge := func(p, q int) (sum float32) {
 		for i := range delay {
 			sum += float32(x[n+i-p]*x[n+i-q]) - float32(x[2*delay-p+i]*x[2*delay-q+i])
@@ -333,7 +317,7 @@ func (c *celtEncoder) chooseFilter(n int, enabled bool, room int, strength, tone
 	return filter, code
 }
 
-func sumAbs(x []float32) float32 {
+func sumAbsGo(x []float32) float32 {
 	var t [8]float32
 	for ; len(x) >= 8; x = x[8:] {
 		for i := range t {

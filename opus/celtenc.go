@@ -406,13 +406,14 @@ func (c *celtEncoder) load(in [][]float32, n int) bool {
 		mem := c.mem[j]
 		m := c.emphasis[j]
 		dst := mem[longestPeriod:][:n]
-		for i, v := range in[j][:n] {
-			v *= 32768
-			if peak > 2 {
-				v = clamp(v, -65536, 65536)
+		if peak <= 2 {
+			m = emphasize(dst, in[j][:n], m)
+		} else {
+			for i, v := range in[j][:n] {
+				v = clamp(32768*v, -65536, 65536)
+				dst[i] = v - m
+				m = float32(emphasis * v)
 			}
-			dst[i] = v - m
-			m = float32(emphasis * v)
 		}
 		c.emphasis[j] = m
 		copy(c.in[j], mem[longestPeriod-shortBlock:longestPeriod+n])

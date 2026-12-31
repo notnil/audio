@@ -40,7 +40,7 @@ type listener struct {
 	angle, turn, bend [240]float32
 	mem               [hearSize]float32
 	fill              int
-	half              [3]float32 // of the filter for half the rate
+	half              [2]float32 // of the filter for half the rate
 	high              float32    // energy above 12 kHz
 
 	tones     [hearBands]float32
@@ -97,30 +97,7 @@ func (l *listener) add(in [][]float32, n int) {
 	}
 	for at := 0; at < n; {
 		m := min(n-at, 2*(hearSize-l.fill))
-		dst := l.mem[l.fill:]
-		h := l.half
-		high := float32(0)
-		for i := range m / 2 {
-			var u, v float32
-			if len(in) == 1 {
-				u, v = in[0][at+2*i], in[0][at+2*i+1]
-			} else {
-				u = 0.5 * (in[0][at+2*i] + in[1][at+2*i])
-				v = 0.5 * (in[0][at+2*i+1] + in[1][at+2*i+1])
-			}
-			x := float32(0.6074371 * (u - h[0]))
-			a := h[0] + x
-			h[0] = u + x
-			x = float32(0.15063 * (v - h[1]))
-			dst[i] = 0.5 * (a + h[1] + x)
-			h[1] = v + x
-			x = float32(0.15063 * (-v - h[2]))
-			a += h[2] + x
-			h[2] = x - v
-			high += float32(a * a)
-		}
-		l.half = h
-		l.high += high
+		l.high += l.halve(l.mem[l.fill:][:m/2], in, at)
 		at += m
 		if l.fill += m / 2; l.fill == hearSize {
 			l.hear()
@@ -129,6 +106,25 @@ func (l *listener) add(in [][]float32, n int) {
 			l.fill = 240
 		}
 	}
+}
+
+// halve makes samples at half the rate from the average of the channels, and returns the energy above
+// 12 kHz. Two filters shift the phases of the even and the odd samples, so that their sum has the
+// low frequencies and their difference the high ones.
+func (l *listener) halve(dst []float32, in [][]float32, at int) (high float32) {
+	const first, second = 0.6074371, 0.15063
+	// Even and odd samples, with room before and behind.
+	var u, v, a, b [hearSize + 16]float32
+	n := len(dst)
+	parts := [2][]float32{in[0][at:], in[len(in)-1][at:]}
+	splitPairs(u[8:8+n], v[8:8+n], parts[:len(in)])
+	whole := (n + 7) &^ 7
+	// The filters have what they remember for each sample, from the one before on.
+	a[7], b[7] = l.half[0], l.half[1]
+	leak(a[8:8+whole], u[:], -first, 1+first, a[7])
+	leak(b[8:8+whole], v[:], -second, 1+second, b[7])
+	l.half = [2]float32{a[7+n], b[7+n]}
+	return combine(dst, u[8:], v[8:], a[7:], b[7:], first, second)
 }
 
 // turns returns the angle of a complex number, in turns.
@@ -157,11 +153,41 @@ func turns(y, x float32) float32 {
 
 func natural(x float32) float32 { return float32(math.Log(float64(x))) }
 
+// followGo looks how the angles of the frequencies from a number on go on: evenly for a tone. It sets
+// the power of each, how much is noise, and how much of a tone it is, also for a short time only.
+func (l *listener) followGo(xr, xi []float32, power, noisy, tones, quick *[240]float32, from int) {
+	const n = hearStep
+	const k = 1. / n
+	for i := from; i < 240; i++ {
+		ar, ai, br, bi := xr[i], xi[i], xr[n-i], xi[n-i]
+		power[i] = k * k * ((float32(ar*ar) + float32(br*br)) + (float32(ai*ai) + float32(bi*bi)))
+		// The phase of a tone goes on by the same angle all the time.
+		angle1 := turns(ai-bi, ar+br)
+		turn1 := angle1 - l.angle[i]
+		bend1 := turn1 - l.turn[i]
+		angle2 := turns(br-ar, ai+bi)
+		turn2 := angle2 - angle1
+		bend2 := turn2 - turn1
+		bend1 -= float32(math.RoundToEven(float64(bend1)))
+		bend2 -= float32(math.RoundToEven(float64(bend2)))
+		noisy[i] = absolute(bend1) + absolute(bend2)
+		bend1 *= bend1
+		bend1 *= bend1
+		bend2 *= bend2
+		bend2 *= bend2
+		const pi4 = math.Pi * math.Pi * math.Pi * math.Pi
+		tones[i] = 1/(1+float32(40*16*pi4*0.25*(l.bend[i]+bend1+2*bend2))) - 0.015
+		quick[i] = 1/(1+float32(40*16*pi4*bend2)) - 0.015
+		l.angle[i], l.turn[i], l.bend[i] = angle2, turn2, bend2
+	}
+}
+
 // hear analyses what is in mem.
 func (l *listener) hear() {
 	silence := true
+	quietest := 1 / float32(int(1)<<uint(l.depth))
 	for _, v := range l.mem {
-		if absolute(v) > 1/float32(int(1)<<uint(l.depth)) {
+		if absolute(v) > quietest {
 			silence = false
 			break
 		}
@@ -193,28 +219,7 @@ func (l *listener) hear() {
 	const k = 1. / n
 	var power, noisy, tones, quick [240]float32
 	power[0] = float32(k * k * 4 * (float32(xr[0]*xr[0]) + float32(xi[0]*xi[0])))
-	for i := 1; i < 240; i++ {
-		ar, ai, br, bi := xr[i], xi[i], xr[n-i], xi[n-i]
-		power[i] = k * k * ((float32(ar*ar) + float32(br*br)) + (float32(ai*ai) + float32(bi*bi)))
-		// The phase of a tone goes on by the same angle all the time.
-		angle1 := turns(ai-bi, ar+br)
-		turn1 := angle1 - l.angle[i]
-		bend1 := turn1 - l.turn[i]
-		angle2 := turns(br-ar, ai+bi)
-		turn2 := angle2 - angle1
-		bend2 := turn2 - turn1
-		bend1 -= float32(math.RoundToEven(float64(bend1)))
-		bend2 -= float32(math.RoundToEven(float64(bend2)))
-		noisy[i] = absolute(bend1) + absolute(bend2)
-		bend1 *= bend1
-		bend1 *= bend1
-		bend2 *= bend2
-		bend2 *= bend2
-		const pi4 = math.Pi * math.Pi * math.Pi * math.Pi
-		tones[i] = 1/(1+float32(40*16*pi4*0.25*(l.bend[i]+bend1+2*bend2))) - 0.015
-		quick[i] = 1/(1+float32(40*16*pi4*bend2)) - 0.015
-		l.angle[i], l.turn[i], l.bend[i] = angle2, turn2, bend2
-	}
+	l.follow(xr, xi, &power, &noisy, &tones, &quick)
 	for i := 2; i < 239; i++ {
 		tones[i] = 0.9 * max(tones[i], min(quick[i], max(quick[i-1], quick[i+1]))-0.1)
 	}
@@ -451,13 +456,29 @@ func gate(x float32) float32 { return 0.5 + 0.5*squash(0.5*x) }
 
 // accumulate adds the inputs times their weights to out. The weights of each input are
 // stride apart.
-func accumulate(out []float32, weights []int8, stride int, in []float32) {
+func accumulateGo(out, weights []float32, stride int, in []float32) {
 	for j, x := range in {
 		w := weights[j*stride:][:len(out)]
 		for i, v := range w {
-			out[i] += float32(float32(v) * x)
+			out[i] += float32(v * x)
 		}
 	}
+}
+
+// The weights as floating point numbers.
+var (
+	listenWeights0 = floats(hearWeights0[:])
+	listenWeights1 = floats(hearWeights1[:])
+	listenRecur1   = floats(hearRecur1[:])
+	listenWeights2 = floats(hearWeights2[:])
+)
+
+func floats(x []int8) []float32 {
+	t := make([]float32, len(x))
+	for i, v := range x {
+		t[i] = float32(v)
+	}
+	return t
 }
 
 // think runs the network: two dense layers with a recurrent one between them.
@@ -470,31 +491,31 @@ func (l *listener) think(f *[25]float32) (music, active float32) {
 	}
 	var a [32]float32
 	load(a[:], hearBias0[:])
-	accumulate(a[:], hearWeights0[:], 32, f[:])
+	accumulate(a[:], listenWeights0[:], 32, f[:])
 	for i, v := range a {
 		a[i] = squash(scale * v)
 	}
 	const n = 24
 	var z, r, h, t [n]float32
 	load(z[:], hearBias1[:])
-	accumulate(z[:], hearWeights1[:], 3*n, a[:])
-	accumulate(z[:], hearRecur1[:], 3*n, l.state[:])
+	accumulate(z[:], listenWeights1[:], 3*n, a[:])
+	accumulate(z[:], listenRecur1[:], 3*n, l.state[:])
 	load(r[:], hearBias1[n:])
-	accumulate(r[:], hearWeights1[n:], 3*n, a[:])
-	accumulate(r[:], hearRecur1[n:], 3*n, l.state[:])
+	accumulate(r[:], listenWeights1[n:], 3*n, a[:])
+	accumulate(r[:], listenRecur1[n:], 3*n, l.state[:])
 	for i, s := range l.state {
 		z[i] = gate(scale * z[i])
 		t[i] = float32(s * gate(scale*r[i]))
 	}
 	load(h[:], hearBias1[2*n:])
-	accumulate(h[:], hearWeights1[2*n:], 3*n, a[:])
-	accumulate(h[:], hearRecur1[2*n:], 3*n, t[:])
+	accumulate(h[:], listenWeights1[2*n:], 3*n, a[:])
+	accumulate(h[:], listenRecur1[2*n:], 3*n, t[:])
 	for i, s := range l.state {
 		l.state[i] = float32(z[i]*s) + float32((1-z[i])*squash(scale*h[i]))
 	}
 	var out [2]float32
 	load(out[:], hearBias2[:])
-	accumulate(out[:], hearWeights2[:], 2, l.state[:])
+	accumulate(out[:], listenWeights2[:], 2, l.state[:])
 	return gate(scale * out[0]), gate(scale * out[1])
 }
 

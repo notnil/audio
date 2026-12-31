@@ -39,32 +39,20 @@ type finder struct {
 // search finds the integers for encodePulses.
 func (p *finder) search(x []float32, k int) float32 {
 	n := len(x)
+	p.load(x)
 	m, y, z := p.m[:n], p.y[:n], p.z[:n]
-	for i, v := range x {
-		m[i], y[i], z[i] = absolute(v), 0, 0
-	}
 	left := k
 	var xy, yy float32
 	if k > n>>1 {
 		// Go near the place with a projection.
-		sum := float32(0)
-		for _, v := range m {
-			sum += v
-		}
+		sum := total(m)
 		if !(sum > 1e-15 && sum < 64) {
 			clear(m)
 			m[0], sum = 1, 1
 		}
-		r := (float32(k) + 0.8) * (1 / sum)
-		for i, v := range m {
-			w := int32(r * v)
-			left -= int(w)
-			f := float32(w)
-			z[i] = f
-			yy += float32(f * f)
-			xy += float32(v * f)
-			y[i] = 2 * f
-		}
+		var used int32
+		used, xy, yy = p.project(n, (float32(k)+0.8)*(1/sum))
+		left -= int(used)
 	}
 	if left > n+3 {
 		// Only for a silent band.
@@ -74,12 +62,50 @@ func (p *finder) search(x []float32, k int) float32 {
 		left = 0
 	}
 	yy = p.place(n, left, xy, yy)
-	for i, v := range x {
+	p.store(x)
+	return yy
+}
+
+// loadGo takes the magnitudes of x from a number on, and no pulses.
+func (p *finder) loadGo(x []float32, from int) {
+	n := len(x)
+	m, y, z := p.m[:n], p.y[:n], p.z[:n]
+	for i := from; i < n; i++ {
+		m[i], y[i], z[i] = absolute(x[i]), 0, 0
+	}
+}
+
+// storeGo sets x to the pulses with its signs.
+func (p *finder) storeGo(x []float32, from int) {
+	z := p.z[:len(x)]
+	for i := from; i < len(x); i++ {
 		u := math.Float32bits(z[i])
 		some := uint32(int32(-u) >> 31) // all bits if there is a pulse
-		x[i] = math.Float32frombits(u | math.Float32bits(v)&some&(1<<31))
+		x[i] = math.Float32frombits(u | math.Float32bits(x[i])&some&(1<<31))
 	}
-	return yy
+}
+
+func totalGo(x []float32, t *[8]float32) float32 {
+	for i, v := range x {
+		t[i&7] += v
+	}
+	return dotRest(t, nil, nil)
+}
+
+// projectGo sets the pulses to the magnitudes times r, rounded down. It returns their number, and the sums
+// of their products with the magnitudes and with themselves.
+func (p *finder) projectGo(n int, r float32) (used int32, xy, yy float32) {
+	m, y, z := p.m[:n], p.y[:n], p.z[:n]
+	var s, t [8]float32
+	for i, v := range m {
+		w := int32(r * v)
+		used += w
+		f := float32(w)
+		y[i], z[i] = 2*f, f
+		s[i&7] += float32(v * f)
+		t[i&7] += float32(f * f)
+	}
+	return used, dotRest(&s, nil, nil), dotRest(&t, nil, nil)
 }
 
 // place adds one at a time where that makes the angle to m the smallest.

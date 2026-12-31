@@ -529,7 +529,7 @@ func (s *shapes) deinterleave(x []float32, stride int, ordered bool) {
 }
 
 // haar turns pairs of blocks into their sum and difference.
-func haar(x []float32, stride int) {
+func haarGo(x []float32, stride int) {
 	const h = 0.70710678
 	for i := 0; i+2*stride <= len(x); i += 2 * stride {
 		a, b := x[i:][:stride], x[i+stride:][:stride]
