@@ -67,6 +67,11 @@ start, and to read and write files.
   archives.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
+- **HE-AAC decoding on one CPU**: gen2brain/aac, which has assembly, is up to 14% faster. It also
+  decodes HE-AAC v2 a little faster on four CPUs, as this module uses only one for that, and
+  the mono file of AAC-LC on one.
+- **Memory for AAC**: gen2brain/aac makes about 50 to 110 allocations when it decodes a file, this
+  module several hundred.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
 - **MP3 encoding speed**: tphakala/go-mp3 is 3 to 4 times as fast. This module tries many ways
   to encode each frame, as its scores show. On one CPU it is about as fast as LAME.
@@ -105,14 +110,24 @@ for impl, d in one.items():
 table(["", "Size", "MB/s, 1 CPU", "MB/s, 4 CPUs"], lines)
 print("Sizes for each file:\n")
 table([""] + files, [[label(i)] + [f"{d[f]['Size'] / d[f]['Raw']:.2%}" for f in files] for i, d in one.items()])
-print("""## AAC-LC
+print("""## AAC
 
-Decoding of files that fdkaac made, with 64 kbit/s for each channel:
+Decoding of files that fdkaac made, with 64 kbit/s for each channel of AAC-LC. gen2brain/aac returns
+floats, the others integers of 16 bits:
 """)
 some = sorted({r["File"] for r in rows if r["Kind"] == "aac decode"})
 speeds("aac decode", 1, some)
 speeds("aac decode", 4, some)
-print("Encoding at the same rate:\n")
+print("""HE-AAC with 24 kbit/s for each channel. This module and gen2brain/aac return floats. tphakala/go-aac
+does not decode it:
+""")
+speeds("aac decode HE", 1, some)
+speeds("aac decode HE", 4, some)
+print("HE-AAC v2, which is one channel and a description of the other, with 32 kbit/s:\n")
+stereo = [f for f in some if f != "Mono"]
+speeds("aac decode HE v2", 1, stereo)
+speeds("aac decode HE v2", 4, stereo)
+print("Encoding of AAC-LC with 64 kbit/s for each channel:\n")
 speeds("aac encode", 1, some)
 speeds("aac encode", 4, some)
 print("""Quality is that which ViSQOL, a model of hearing, gives to 12 clips of music, speech and
@@ -207,6 +222,9 @@ speeds("wav decode")
 print("Writing:\n")
 speeds("wav encode")
 print("""## Run them
+
+The files with HE-AAC need an fdkaac whose library has these profiles. That of some distributions
+does not, and then they are left out.
 
 ```
 git clone https://github.com/ietf-wg-cellar/flac-test-files FILES

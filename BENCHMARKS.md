@@ -20,6 +20,11 @@ start, and to read and write files.
   archives.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
+- **HE-AAC decoding on one CPU**: gen2brain/aac, which has assembly, is up to 14% faster. It also
+  decodes HE-AAC v2 a little faster on four CPUs, as this module uses only one for that, and
+  the mono file of AAC-LC on one.
+- **Memory for AAC**: gen2brain/aac makes about 50 to 110 allocations when it decodes a file, this
+  module several hundred.
 - **AAC at 192 kbit/s**: tphakala/go-aac and FFmpeg get better scores there.
 - **MP3 encoding speed**: tphakala/go-mp3 is 3 to 4 times as fast. This module tries many ways
   to encode each frame, as its scores show. On one CPU it is about as fast as LAME.
@@ -104,41 +109,77 @@ Sizes for each file:
 | tphakala -8 | 71.73% | 3.71% | 68.25% | 52.24% | 43.76% | 45.66% | 8.69% |
 | flac -8 | 71.90% | 3.94% | 68.41% | 52.49% | 43.51% | 46.28% | 10.59% |
 
-## AAC-LC
+## AAC
 
-Decoding of files that fdkaac made, with 64 kbit/s for each channel:
-
-| MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
-|---|---:|---:|---:|---:|
-| **audio** | **333** | **278** | **326** | **584** |
-| tphakala | 98 | 90 | 96 | 139 |
-| ffmpeg | 39 | 45 | 22 | 9 |
-| faad | 53 | 51 | 50 | 49 |
-
-| MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
-|---|---:|---:|---:|---:|
-| **audio** | **484** | **419** | **477** | **718** |
-| tphakala | 100 | 90 | 95 | 138 |
-| ffmpeg | 25 | 31 | 17 | 8 |
-| faad | 55 | 52 | 51 | 54 |
-
-Encoding at the same rate:
+Decoding of files that fdkaac made, with 64 kbit/s for each channel of AAC-LC. gen2brain/aac returns
+floats, the others integers of 16 bits:
 
 | MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 12 | 12 | 13 | 22 |
-| tphakala | 8 | 7 | 8 | 20 |
-| ffmpeg | 8 | 7 | 5 | 6 |
-| faac | **36** | **37** | **37** | **37** |
-| fdkaac | 14 | 13 | 14 | 35 |
+| **audio** | **352** | **284** | **329** | 546 |
+| gen2brain | 304 | 262 | 286 | **657** |
+| tphakala | 101 | 90 | 96 | 143 |
+| ffmpeg | 38 | 45 | 19 | 8 |
+| faad | 53 | 51 | 49 | 48 |
 
 | MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
 |---|---:|---:|---:|---:|
-| **audio** | 30 | 26 | 30 | 37 |
+| **audio** | **528** | **499** | **566** | **687** |
+| gen2brain | 306 | 265 | 289 | 659 |
+| tphakala | 101 | 91 | 96 | 142 |
+| ffmpeg | 28 | 30 | 17 | 6 |
+| faad | 55 | 52 | 52 | 54 |
+
+HE-AAC with 24 kbit/s for each channel. This module and gen2brain/aac return floats. tphakala/go-aac
+does not decode it:
+
+| MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | 158 | 149 | 152 | 164 |
+| gen2brain | **166** | **160** | **160** | **186** |
+| ffmpeg | 37 | 44 | 21 | 8 |
+| faad | 21 | 23 | 21 | 20 |
+
+| MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | **289** | **229** | **246** | **303** |
+| gen2brain | 169 | 160 | 161 | 184 |
+| ffmpeg | 29 | 35 | 18 | 7 |
+| faad | 23 | 23 | 22 | 21 |
+
+HE-AAC v2, which is one channel and a description of the other, with 32 kbit/s:
+
+| MB/s, 1 CPU | CD, band | CD, choir | CD, short |
+|---|---:|---:|---:|
+| **audio** | 134 | **135** | **131** |
+| gen2brain | **134** | 133 | 129 |
+| ffmpeg | 37 | 44 | 21 |
+| faad | 23 | 24 | 22 |
+
+| MB/s, 4 CPUs | CD, band | CD, choir | CD, short |
+|---|---:|---:|---:|
+| **audio** | 129 | 130 | 123 |
+| gen2brain | **135** | **137** | **130** |
+| ffmpeg | 28 | 32 | 17 |
+| faad | 23 | 24 | 22 |
+
+Encoding of AAC-LC with 64 kbit/s for each channel:
+
+| MB/s, 1 CPU | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | 12 | 13 | 13 | 24 |
 | tphakala | 8 | 8 | 8 | 20 |
-| ffmpeg | 6 | 5 | 4 | 4 |
-| faac | **39** | **38** | **37** | **41** |
-| fdkaac | 14 | 13 | 13 | 38 |
+| ffmpeg | 9 | 7 | 5 | 6 |
+| faac | **38** | **38** | **37** | **37** |
+| fdkaac | 15 | 14 | 14 | 34 |
+
+| MB/s, 4 CPUs | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|
+| **audio** | 33 | 31 | 36 | 37 |
+| tphakala | 8 | 8 | 8 | 20 |
+| ffmpeg | 6 | 5 | 4 | 5 |
+| faac | **38** | **38** | **39** | **40** |
+| fdkaac | 15 | 14 | 14 | 37 |
 
 Quality is that which ViSQOL, a model of hearing, gives to 12 clips of music, speech and
 clicks: 5 is the best. Such a model is not a listening test, and the encoder here was
@@ -343,6 +384,9 @@ Writing:
 | tphakala (bytes) | **5354** | **5826** | **5364** | **4572** | **5166** | **4859** | **15618** |
 
 ## Run them
+
+The files with HE-AAC need an fdkaac whose library has these profiles. That of some distributions
+does not, and then they are left out.
 
 ```
 git clone https://github.com/ietf-wg-cellar/flac-test-files FILES

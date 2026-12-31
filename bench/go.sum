@@ -1,3 +1,5 @@
+github.com/gen2brain/aac v0.2.1 h1:78tHHVZUbwgMuLkaq3CgGvTaLIVDpqt9IJGQ8vEka30=
+github.com/gen2brain/aac v0.2.1/go.mod h1:Q5tQ+5Y6Cly+OjwCEumjLqV7WHcV0b0Y95RPK9L1bfc=
 github.com/gen2brain/vorbis v0.1.0 h1:syIiQWNpihfq2GINkhU5F0CMiLy2dw3WZMsnlTU6Mg4=
 github.com/gen2brain/vorbis v0.1.0/go.mod h1:D1gIVyi3uMyylKf66hXx/Qseln+RLtlYwMdFU0DMcH0=
 github.com/go-audio/audio v1.0.0 h1:zS9vebldgbQqktK4H0lUqWrG8P0NxCJVqcj7ZpNnwd4=
