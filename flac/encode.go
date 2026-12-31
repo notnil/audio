@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/notnil/audio"
+	"github.com/notnil/audio/internal/lpc"
 )
 
 // settings is what an effort stands for.
@@ -345,7 +346,7 @@ func (e *encoder) predictors(x []int32, w int, coefs *[maxOrder][maxOrder]float6
 	applyWindow(flat[lead:][:len(x)], x, e.windows[w])
 	order := min(e.order, len(x)-1)
 	var r [maxOrder + 1]float64
-	correlate(r[:order+1], flat, lead)
+	lpc.Correlate(r[:order+1], flat, lead)
 	if r[0] == 0 {
 		return 0
 	}

@@ -106,6 +106,7 @@ func benchFLAC(name, path string, data []byte) {
 	command("flac decode with MD5", "flac", name, len(raw), func() int { return len(file) }, "flac", "-s", "-d", "-f", "-o", "/dev/null", tmp.Name())
 
 	benchFLACEncode(name, path, raw, src)
+	benchALAC(name, path, len(raw), src, encoding)
 	benchAAC(name, path, src)
 	benchOpus(name, path, src)
 	benchMP3(name, path, src)

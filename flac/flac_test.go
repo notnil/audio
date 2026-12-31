@@ -503,10 +503,6 @@ func TestKernels(t *testing.T) {
 		applyWindow(flat[lead:], x[:n], win)
 		applyWindowGo(flat2[lead:], x[:n], win)
 		same("applyWindow", flat, flat2)
-		r1, r2 := make([]float64, order+1), make([]float64, order+1)
-		correlate(r1, flat, lead)
-		correlateGo(r2, flat, lead)
-		same("correlate", r1, r2)
 
 		var bw bitWriter
 		bw.put(1, 1)

@@ -20,6 +20,10 @@ start, and to read and write files.
   archives.
 - **FLAC on several CPUs**: four CPUs make this about twice as fast, not four times, as
   finding frames and joining them are done by one.
+- **Apple Lossless efforts 5 to 9 on one CPU**: they are slower than FFmpeg for most files, as they
+  try more ways to encode each packet. Effort 1 is faster and makes smaller files than FFmpeg.
+- **Memory for Apple Lossless**: mycophonic/saprobe-alac makes about 60 to 80 allocations when it
+  decodes a file, this module 100 to 250.
 - **HE-AAC decoding on one CPU**: gen2brain/aac, which has assembly, is up to 14% faster. It also
   decodes HE-AAC v2 a little faster on four CPUs, as this module uses only one for that, and
   the mono file of AAC-LC on one.
@@ -108,6 +112,44 @@ Sizes for each file:
 | flac -5 | 71.98% | 4.10% | 69.15% | 53.03% | 44.21% | 46.44% | 10.97% |
 | tphakala -8 | 71.73% | 3.71% | 68.25% | 52.24% | 43.76% | 45.66% | 8.69% |
 | flac -8 | 71.90% | 3.94% | 68.41% | 52.49% | 43.51% | 46.28% | 10.59% |
+
+## Apple Lossless
+
+Decoding of files that FFmpeg made. alicebob/alac only reads the short packets of AirPlay:
+
+| MB/s, 1 CPU | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **audio** | **131** | **268** | **124** | **71** | **76** | **78** | **229** |
+| mycophonic | 113 | 235 | 106 | 68 | 68 | 68 | 169 |
+| ffmpeg | 52 | 73 | 49 | 29 | 34 | 19 | 11 |
+
+| MB/s, 4 CPUs | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **audio** | **409** | **629** | **384** | **233** | **259** | **249** | **666** |
+| mycophonic | 111 | 207 | 100 | 62 | 66 | 64 | 170 |
+| ffmpeg | 68 | 85 | 69 | 38 | 47 | 22 | 10 |
+
+Encoding:
+
+|  | Size | MB/s, 1 CPU | MB/s, 4 CPUs |
+|---|---:|---:|---:|
+| **audio 1** | 43.32% | 92.9 | 268.6 |
+| **audio 3** | 42.89% | 68.9 | 210.0 |
+| **audio 5** | 42.56% | 27.3 | 94.0 |
+| **audio 7** | 42.36% | 12.4 | 42.7 |
+| **audio 9** | 42.14% | 1.4 | 5.0 |
+| ffmpeg | 43.95% | 23.8 | 18.8 |
+
+Sizes for each file:
+
+|  | 192 kHz, 24 bits | 5.1 channels | 96 kHz, 24 bits | CD, band | CD, choir | CD, short | Mono |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **audio 1** | 72.03% | 4.27% | 69.75% | 54.83% | 45.25% | 46.85% | 10.29% |
+| **audio 3** | 71.92% | 4.12% | 68.98% | 54.07% | 45.03% | 46.74% | 9.35% |
+| **audio 5** | 71.82% | 3.94% | 68.53% | 53.24% | 44.79% | 46.44% | 9.16% |
+| **audio 7** | 71.74% | 3.93% | 68.32% | 52.94% | 44.24% | 46.25% | 9.12% |
+| **audio 9** | 71.61% | 3.91% | 68.19% | 52.11% | 43.97% | 46.09% | 9.10% |
+| ffmpeg | 72.28% | 4.29% | 69.84% | 55.86% | 46.77% | 48.25% | 10.36% |
 
 ## AAC
 

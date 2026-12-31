@@ -10,6 +10,8 @@ standard library.
 |---|---|---|
 | `audio` | samples, channel layouts, conversion between integers and floats, dither, mixing to other layouts | |
 | `aac` | reads and writes AAC-LC, and reads HE-AAC and HE-AAC v2: packets for MP4 and Matroska files, and ADTS files; up to 8 channels, 7 to 96 kHz | HE-AAC when writing, xHE-AAC, Main, LTP and SSR profiles, coupling channels, LATM |
+| `aiff` | reads and writes AIFF and AIFF-C: 1 to 32 bits, 32 and 64-bit floats, A-law and mu-law, tags, pictures | IMA and other compressed samples, markers and loops |
+| `alac` | reads and writes Apple Lossless: packets for MP4 files, and CAF files with tags and seeking; 16, 20, 24 and 32 bits, 1 to 8 channels | |
 | `flac` | reads and writes FLAC: 4 to 32 bits, 1 to 8 channels, tags, pictures, seeking, MD5; also in Ogg files, with several streams behind each other | cue sheets are skipped |
 | `mp3` | reads and writes MP3: files with tags, seeking and exact lengths, and single frames; average or constant bitrates, 8 to 48 kHz; also reads layers 1 and 2 (`.mp2`) | layers 1 and 2 when writing; intensity stereo when writing |
 | `opus` | reads and writes Opus: packets for MP4, Matroska and WebM files, and Ogg files with tags, pictures and seeking; speech and music, up to 8 channels (reading: 255), lost packets | deep PLC and other extensions with neural networks, ambisonics |
@@ -97,6 +99,22 @@ The first `aac.Delay` samples come before the sound.
 Many files with HE-AAC do not say so in their configuration. `aac.Detect` looks into the first packet
 and returns the full configuration, for `aac.NewDecoder`. `aac.NewReader` does this by itself.
 
+## Apple Lossless
+
+`alac.NewWriter` makes CAF files, which Apple's programs play. For MP4 files, `alac.NewEncoder` returns
+packets, and `Config().Append` makes the configuration for the header:
+
+```go
+enc, err := alac.NewEncoder(b.Format, &alac.Options{Effort: 5})
+if err != nil {
+	return err
+}
+config := enc.Config().Append(nil)
+packets, err := enc.Encode(b)
+```
+
+`enc.Flush` returns the last packet, which can be shorter.
+
 ## MP3
 
 `mp3.NewReader` leaves out the silence that encoders add, if the file says how much there is, and
@@ -169,6 +187,10 @@ Over all test files, the FLAC encoder at its default effort runs at 148 MB/s and
 files of 42.0% of the original size. `flac -5` runs at 82 MB/s for 42.8%, and `flac -8` at
 46 MB/s for 42.5%. The best of tphakala/go-flac is 98 MB/s for 42.0%.
 
+Apple Lossless decoding on one CPU is up to 1.4 times as fast as in mycophonic/saprobe-alac, the
+fastest rival in Go, and faster than FFmpeg. The encoder makes smaller files than FFmpeg at all
+efforts. At effort 1 it is also faster, and at the default effort about as fast on one CPU.
+
 AAC decoding on one CPU is about three times as fast as in tphakala/go-aac. gen2brain/aac, which has
 assembly, is about as fast as this module: up to 15% slower or 20% faster for AAC-LC, and up to 14%
 faster for HE-AAC. On four CPUs this module is faster, except for HE-AAC v2. The encoder
@@ -198,6 +220,9 @@ some places, such as FLAC with six channels and resampling at the highest qualit
   in them, and only two of the deliberately faulty files give errors.
 - The reference decoder accepts what the FLAC encoder writes at all efforts.
 - The `flac` program and FFmpeg get the right samples from the Ogg files with FLAC.
+- Apple Lossless decodes to the same samples as in FFmpeg and in Apple's own decoder, for real files
+  and for made-up streams that use all parts of the format. Both read what the encoder here writes.
+- FFmpeg reads all kinds of AIFF files that this module writes, and the other way round.
 - AAC decodes to the same samples as in FFmpeg, up to rounding, for files from three
   encoders, and FFmpeg does so for files from this one. HE-AAC and HE-AAC v2 also do, for files
   from the FDK encoder and for made-up streams that use all parts of the format.
@@ -213,7 +238,7 @@ some places, such as FLAC with six channels and resampling at the highest qualit
   and get the same samples as the decoder here.
 - Decoding A-law and mu-law gives the same samples as FFmpeg.
 - Output does not depend on vector instructions or the number of goroutines.
-- The decoders and encoders of FLAC, AAC, MP3, Opus and Vorbis and the WAV reader are fuzzed.
+- The decoders and encoders of FLAC, Apple Lossless, AAC, MP3, Opus and Vorbis and the readers of WAV and AIFF are fuzzed.
 
 To run the official files, set `FLAC_TEST_FILES` to a clone of their repository, and
 `MP3_TEST_FILES` to the directory `vectors` of [minimp3](https://github.com/lieff/minimp3).
